@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.elrefaie.rafiq",
+      "sha256_cert_fingerprints": [
+        "FF:35:8E:48:5E:49:3C:1D:0B:6A:78:83:17:96:C6:16:4B:60:48:8B:D9:E1:22:9E:75:0A:18:C8:41:3A:80:9B"
+      ]
+    }
+  }
+]
