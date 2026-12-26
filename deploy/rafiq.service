@@ -1,0 +1,31 @@
+[Unit]
+Description=Rafiq — personal Telegram assistant
+Documentation=file:/opt/rafiq/SERVER-DEPLOY.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rafiq
+Group=rafiq
+WorkingDirectory=/opt/rafiq
+EnvironmentFile=/opt/rafiq/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node src/index.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+# تقليل الصلاحيات: الخدمة بتقرا بس من /opt/rafiq وبتكتب في /var/lib/rafiq
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/rafiq
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

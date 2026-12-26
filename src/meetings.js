@@ -1,0 +1,1000 @@
+// الاجتماعات: بنستقبل تسجيل (أو أجزاء تسجيل)، بنفرّغه بالمصري وننسب كل جملة
+// لمتحدث، وبنسمح بتسمية المتحدثين مرة واحدة، وبعدين ملخص ونقاط قابلة للتنفيذ.
+//
+// القيود اللي بنشتغل جواها:
+// - مجاني بالكامل: Gemini على الخطة المجانية. عشان كده بنقسّم الصوت لأجزاء
+//   (~١٠ دقايق) بدل ما نبعت ساعة كاملة في طلب واحد، وبنعالج جزء واحد كل مرة.
+// - فصل المتحدثين من مايك واحد مش مضمون ١٠٠٪. الموديل بيدي كل صوت رقم
+//   (S1, S2, ...) وبنمرّر الأسماء المعروفة للأجزاء اللي بعدها عشان يحافظ على
+//   نفس الترقيم، والمستخدم بيسمّيهم بأسمائهم الحقيقية بعد كده.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import ffmpegPath from 'ffmpeg-static';
+import { config } from './config.js';
+import { query } from './db.js';
+import { logger } from './logger.js';
+import { postJson } from './llm/fetch-retry.js';
+import { isOwnerName, ownerAliases, ownerIdentityHint } from './identity.js';
+import { addMeetingTasks } from './tasks.js';
+
+const run = promisify(execFile);
+
+export const TMP_ROOT = path.join(os.tmpdir(), 'rafiq-meetings');
+export const MAX_CHUNK_BYTES = 24 * 1024 * 1024; // جزء واحد من التسجيل
+export const MAX_UPLOAD_BYTES = 120 * 1024 * 1024; // ملف تسجيل مرفوع مرة واحدة
+const SEGMENT_SECONDS = 600; // ١٠ دقايق لكل جزء
+const MAX_CHUNKS = 60; // ~١٠ ساعات كحد أقصى
+
+function dirFor(meetingId) {
+  return path.join(TMP_ROOT, String(meetingId));
+}
+
+function fileFor(meetingId, idx) {
+  return path.join(dirFor(meetingId), `chunk-${String(idx).padStart(3, '0')}.bin`);
+}
+
+// ---------- نداء Gemini بيرجّع JSON ----------
+
+function parseJsonLoose(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const cleaned = raw.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+// سلسلة الموديلات: لو الموديل الأساسي رد 503 (ضغط) أو 429 (حد مجاني)،
+// بنجرب اللي بعده على طول بدل ما الجزء يضيع.
+function modelChain() {
+  const list = [config.meeting.model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite'];
+  return [...new Set(list.filter(Boolean))];
+}
+
+async function geminiJson({ system, parts, maxOutputTokens = 8192, timeoutMs = 240_000 }) {
+  const { apiKey, baseUrl } = config.llm.gemini;
+  let lastError = null;
+  for (const model of modelChain()) {
+    const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
+    const body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens },
+    };
+    const res = await postJson(url, { headers: { 'x-goog-api-key': apiKey }, body, timeoutMs }, { retries: 2 });
+    if (!res.ok) {
+      lastError = new Error(`Gemini ${model} ${res.status}: ${String(res.raw || '').slice(0, 200)}`);
+      if ([400, 404].includes(res.status)) continue; // الموديل مش مدعوم للشكل ده
+      continue;
+    }
+    try {
+      return parseResponse(res.raw);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Gemini مش راضي يرد');
+}
+
+// نداء بيرجّع نص عادي (من غير JSON mode) — بيستخدم كخطة بديلة لو الموديل
+// رجّع JSON فاضي بدل ما الجزء كله يتضيّع.
+async function geminiText({ system, parts, maxOutputTokens = 4096, timeoutMs = 240_000 }) {
+  const { apiKey, baseUrl } = config.llm.gemini;
+  let lastError = null;
+  for (const model of modelChain()) {
+    const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
+    const body = {
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: 'user', parts }],
+      generationConfig: { temperature: 0, maxOutputTokens },
+    };
+    const res = await postJson(url, { headers: { 'x-goog-api-key': apiKey }, body, timeoutMs }, { retries: 2 });
+    if (!res.ok) {
+      lastError = new Error(`Gemini ${model} ${res.status}: ${String(res.raw || '').slice(0, 200)}`);
+      continue;
+    }
+    try {
+      const data = JSON.parse(res.raw);
+      const text = (data?.candidates?.[0]?.content?.parts || [])
+        .filter((p) => typeof p.text === 'string' && !p.thought)
+        .map((p) => p.text)
+        .join('')
+        .trim();
+      if (text) return text;
+      lastError = new Error(`Gemini ${model}: رد فاضي`);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Gemini مش راضي يرد');
+}
+
+function parseResponse(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error('Gemini رد مش JSON');
+  }
+  const cand = data?.candidates?.[0];
+  const text = (cand?.content?.parts || [])
+    .filter((p) => typeof p.text === 'string' && !p.thought)
+    .map((p) => p.text)
+    .join('');
+  const parsed = parseJsonLoose(text);
+  if (!parsed) {
+    throw new Error(`رد الموديل مش JSON (${cand?.finishReason || '?'}): ${text.slice(0, 200)}`);
+  }
+  return parsed;
+}
+
+// ---------- التفريغ ----------
+
+const TRANSCRIBE_SYSTEM = `انت بتفرّغ تسجيل اجتماع لناس قاعدة في نفس الأوضة. الاجتماع ممكن يكون بالعامية المصرية أو بالعربي الفصيح أو بالإنجليزي أو بالصيني (ماندرين)، وممكن اللغة تتغير جوه الاجتماع.
+مهمتك: تكتب كل اللي اتقال بالحرف **بنفس لغته الأصلية** (مفيش ترجمة في الخطوة دي)، وتنسب كل جملة للمتحدث اللي قالها.
+
+قواعد لازم تلتزم بيها:
+- استخدم نفس اسم المتحدث لنفس الصوت على طول التسجيل: S1, S2, S3...
+- لو فيه أصوات كتير، متعملش أكتر من ٦ متحدثين إلا لو واضح إن فيه أكتر.
+- جملة قصيرة مش متأكد مين قالها: خليها على آخر متحدث سمعته.
+- كلام مش مفهوم: اكتب [غير مفهوم] بدل ما تخمّن.
+- من غير ترجمة ومن غير شرح ومن غير تعليق على التسجيل.
+- متلخّصش ومتختصرش: التفريغ لازم يغطي كل الكلام.`;
+
+function normalizeSpeaker(value, fallback) {
+  const text = String(value || '').trim().toUpperCase();
+  const match = /^S?(\d{1,2})$/.exec(text);
+  if (match) return `S${Number(match[1])}`;
+  if (/^[A-Z]$/.test(text)) return `S${text.charCodeAt(0) - 64}`;
+  return fallback;
+}
+
+async function transcribeChunk({ audio, mimeType, knownVoices }) {
+  const guide = knownVoices.length
+    ? `المتحدثين المعروفين لحد دلوقتي في الاجتماع:\n${JSON.stringify(knownVoices)}\nلو سمعت نفس الأصوات دي استخدم نفس الأسماء، وأي صوت جديد اعمله S${knownVoices.length + 1} أو اللي بعده.`
+    : 'دي بداية الاجتماع، ابدأ الترقيم من S1.';
+  const parts = [
+    { inlineData: { mimeType: mimeType || 'audio/webm', data: audio.toString('base64') } },
+    {
+      text: `${guide}
+
+رجّع JSON بس بالشكل ده بالظبط:
+{"lang":"ar|en|zh|other","segments":[{"start":0.0,"end":3.4,"speaker":"S1","text":"الجملة زي ما اتقالت بلغتها"}],"voices":[{"speaker":"S1","gender":"male|female","desc":"وصف قصير للصوت (رجولي/ست، عميق/خفيف، بطيء/سريع)"}]}
+lang هي لغة الكلام الأساسية في الجزء ده. الوقت بالثواني من أول الجزء. لو الجزء فاضي أو مفيش كلام مفهوم رجّع {"lang":"ar","segments":[],"voices":[]}.`,
+    },
+  ];
+  let data = await geminiJson({ system: TRANSCRIBE_SYSTEM, parts, maxOutputTokens: 16384 });
+  let rawSegments = Array.isArray(data.segments) ? data.segments : [];
+  const usable = rawSegments.some((item) => String(item?.text || '').trim());
+  if (!usable) {
+    // الموديل ساعات بيرجع سطور فاضية (text: null). محاولة تانية بطلب أوضح
+    // بدل ما الجزء كله يضيع.
+    const retryParts = [
+      parts[0],
+      { text: `${guide}\n\nمهم: لازم تكتب نص كل جملة في الحقل text. ممنوع ترجع text فاضي.\n\nرجّع JSON بس بالشكل ده:\n{"segments":[{"start":0.0,"end":3.4,"speaker":"S1","text":"الجملة زي ما اتقالت"}],"voices":[{"speaker":"S1","gender":"male|female","desc":"وصف قصير للصوت"}]}` },
+    ];
+    data = await geminiJson({ system: TRANSCRIBE_SYSTEM, parts: retryParts, maxOutputTokens: 16384 });
+    rawSegments = Array.isArray(data.segments) ? data.segments : [];
+    const stillEmpty = !rawSegments.some((item) => String(item?.text || '').trim());
+    if (stillEmpty) {
+      // خطة أخيرة: تفريغ نصي عادي. بنخسر فصل المتحدثين في الجزء ده بس،
+      // وأحسن من إن الجزء كله يضيع.
+      const plain = await geminiText({ system: TRANSCRIBE_SYSTEM, parts: [parts[0], { text: 'فرّغ التسجيل ده نص عادي، كل جملة في سطر، من غير أي JSON.' }] });
+      logger.warn('meeting chunk used plain transcript fallback', {
+        source: 'meetings.transcribe',
+        chars: plain.length,
+      });
+      const plainSegments = plain
+        .split(/\n+/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => ({ start: 0, end: 0, speaker: 'S1', text: line }));
+      return { segments: plainSegments, voices: [], lang: 'ar' };
+    }
+  }
+  let last = 'S1';
+  const segments = [];
+  for (const item of rawSegments) {
+    const text = String(item?.text || '').trim();
+    if (!text) continue;
+    const speaker = normalizeSpeaker(item?.speaker, last);
+    last = speaker;
+    segments.push({
+      start: Number(item?.start) || 0,
+      end: Number(item?.end) || 0,
+      speaker,
+      text,
+    });
+  }
+  const voices = (Array.isArray(data.voices) ? data.voices : [])
+    .map((v) => ({
+      speaker: normalizeSpeaker(v?.speaker, 'S1'),
+      gender: String(v?.gender || '').trim() || null,
+      desc: String(v?.desc || '').trim() || null,
+    }))
+    .filter((v) => v.speaker);
+  const lang = /^(ar|en|zh|other)$/.test(String(data.lang || '')) ? String(data.lang) : 'ar';
+  return { segments, voices, lang };
+}
+
+// ترجمة عربية للتفريغ: بنعملها مرة واحدة لكل جزء مش عربي، وبنخزّن الترجمة
+// جنب النص الأصلي في نفس السطر عشان الصفحة تعرض الاتنين.
+const TRANSLATE_SYSTEM = `انت بتترجم تفريغ اجتماع للعربي المصري المبسط.
+المطلوب: ترجمة أمينة سطر بسطر زي ما اتقال، من غير تلخيص ومن غير شرح ومن غير إضافة.
+الأرقام والأسماء والمصطلحات تتكتب زي ما هي، ولو فيه مصطلح تقني سايبه إنجليزي بين قوسين.`;
+
+async function translateSegments(segments) {
+  if (!segments.length) return segments;
+  const numbered = segments.map((seg, i) => `${i + 1}. ${seg.text}`).join('\n');
+  const data = await geminiJson({
+    system: TRANSLATE_SYSTEM,
+    parts: [{ text: `ترجم السطور دي للعربي المصري، ورجّع JSON بس بالشكل ده:\n{"lines":[{"i":1,"ar":"الترجمة"}]}\n\n${numbered}` }],
+    maxOutputTokens: 16384,
+  });
+  const map = new Map((Array.isArray(data.lines) ? data.lines : []).map((line) => [Number(line.i), String(line.ar || '').trim()]));
+  return segments.map((seg, i) => ({ ...seg, ar: map.get(i + 1) || null }));
+}
+
+
+// ---------- السكوت الطويل ----------
+
+// بنكشف فترات السكوت اللي أطول من ٢٠ ثانية، وبنشيلها قبل التفريغ عشان
+// استراحة قهوة ما تتحولش لساعة صوت ميت. اللي بيتشال بيتسجل عشان نعرضه في النص.
+const SILENCE_DB = -32;
+const SILENCE_MIN = 20;
+
+// مدة الصوت الفعلية — بنستخدمها عشان نقيّد بيها تواقيت الموديل، لأن الموديل
+// ساعات بيرجّع نهاية أطول من الملف نفسه (خصوصًا لو فيه سكوت طويل).
+async function probeDuration(filePath) {
+  try {
+    const { stderr } = await run(ffmpegPath, ['-hide_banner', '-i', filePath, '-f', 'null', '-'], { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 });
+    const match = /Duration: (\d+):(\d+):([\d.]+)/.exec(String(stderr || ''));
+    if (!match) return null;
+    const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+    return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function detectSilence(filePath) {
+  try {
+    const { stderr } = await run(
+      ffmpegPath,
+      ['-hide_banner', '-nostats', '-i', filePath, '-af', `silencedetect=noise=${SILENCE_DB}dB:d=${SILENCE_MIN}`, '-f', 'null', '-'],
+      { timeout: 120_000, maxBuffer: 8 * 1024 * 1024 },
+    );
+    const gaps = [];
+    let start = null;
+    for (const line of String(stderr || '').split('\n')) {
+      const s1 = /silence_start: (-?[\d.]+)/.exec(line);
+      if (s1) start = Number(s1[1]);
+      const s2 = /silence_end: ([\d.]+)/.exec(line);
+      if (s2 && start !== null) {
+        const end = Number(s2[1]);
+        if (end - start >= SILENCE_MIN) gaps.push({ start, end });
+        start = null;
+      }
+    }
+    return gaps;
+  } catch {
+    return [];
+  }
+}
+
+// بنعمل ملف جديد فيه الكلام بس، وبنرجّع مكان كل سكوت في الملف المقصوص.
+async function trimSilence(filePath, gaps, outPath) {
+  if (!gaps.length) return null;
+  const probe = await run(ffmpegPath, ['-hide_banner', '-i', filePath, '-f', 'null', '-'], { maxBuffer: 4 * 1024 * 1024 }).catch(() => null);
+  const durMatch = /Duration: (\d+):(\d+):([\d.]+)/.exec(String(probe?.stderr || ''));
+  const total = durMatch ? Number(durMatch[1]) * 3600 + Number(durMatch[2]) * 60 + Number(durMatch[3]) : gaps[gaps.length - 1].end;
+  const keeps = [];
+  let cursor = 0;
+  for (const gap of gaps) {
+    if (gap.start > cursor + 0.5) keeps.push([cursor, gap.start]);
+    cursor = gap.end;
+  }
+  if (total > cursor + 0.5) keeps.push([cursor, total]);
+  if (!keeps.length) return null;
+  const filters = keeps.map(([a, b], i) => `[0:a]atrim=start=${a.toFixed(2)}:end=${b.toFixed(2)},asetpts=PTS-STARTPTS[a${i}]`).join(';');
+  const concat = keeps.map((_, i) => `[a${i}]`).join('') + `concat=n=${keeps.length}:v=0:a=1[out]`;
+  await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', filePath, '-filter_complex', `${filters};${concat}`, '-map', '[out]', '-ac', '1', '-ar', '16000', '-b:a', '32k', outPath], { timeout: 300_000 });
+  // مكان كل سكوت في الملف المقصوص = مجموع الكلام اللي قبله
+  const markers = [];
+  let removed = 0;
+  for (const gap of gaps) {
+    const before = keeps.filter(([a]) => a < gap.start).reduce((sum, [a, b]) => sum + (b - a), 0);
+    markers.push({ at: Number(before.toFixed(2)), sec: Math.round(gap.end - gap.start) });
+    removed += gap.end - gap.start;
+  }
+  return { markers, removed };
+}
+
+// ---------- الأجزاء والمعالجة ----------
+
+// عنوان افتراضي فيه التاريخ والوقت: المالك مش هيكتب عنوان (كل حاجة أوتوماتيك)،
+// فمن غير كده كل الاجتماعات هتبقى بنفس الاسم في القايمة.
+function defaultTitle() {
+  try {
+    const stamp = new Intl.DateTimeFormat('ar-EG', {
+      timeZone: config.timezone || 'Africa/Cairo',
+      day: 'numeric',
+      month: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date());
+    return `اجتماع ${stamp}`;
+  } catch {
+    return `اجتماع ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
+  }
+}
+
+export async function createMeeting(userId, title) {
+  const clean = String(title || '').trim().slice(0, 120);
+  const { rows } = await query(
+    `INSERT INTO meetings (user_id, title, status) VALUES ($1, $2, 'recording')
+     RETURNING id, title, status, created_at`,
+    [userId, clean || defaultTitle()],
+  );
+  return rows[0];
+}
+
+export async function getMeeting(userId, id) {
+  const { rows } = await query('SELECT * FROM meetings WHERE id = $1 AND user_id = $2', [Number(id) || 0, userId]);
+  return rows[0] || null;
+}
+
+export async function listMeetings(userId, limit = 30) {
+  const { rows } = await query(
+    `SELECT id, title, status, duration_sec, chunk_count, summary, error, created_at
+       FROM meetings WHERE user_id = $1 ORDER BY id DESC LIMIT $2`,
+    [userId, Math.min(Number(limit) || 30, 100)],
+  );
+  return rows;
+}
+
+export async function meetingSpeakers(meetingId) {
+  const { rows } = await query(
+    'SELECT label, name, gender, voice FROM meeting_speakers WHERE meeting_id = $1 ORDER BY label',
+    [meetingId],
+  );
+  return rows;
+}
+
+// أسماء آخر اجتماع اتسمّى فيه المتحدثين — عشان الاجتماع الجاي يقدر يعرضها
+// كاقتراح بضغطة واحدة (الترتيب تخمين، والمستخدم بيأكده).
+export async function lastSpeakerNames(userId, excludeMeetingId) {
+  const { rows } = await query(
+    `SELECT s.label, s.name FROM meeting_speakers s
+       JOIN meetings m ON m.id = s.meeting_id
+      WHERE m.user_id = $1 AND m.id <> $2 AND s.name IS NOT NULL AND s.name <> ''
+      ORDER BY m.id DESC, s.label
+      LIMIT 12`,
+    [userId, Number(excludeMeetingId) || 0],
+  );
+  if (!rows.length) return [];
+  const byMeeting = new Map();
+  for (const row of rows) {
+    if (!byMeeting.has(row.label)) byMeeting.set(row.label, row.name);
+  }
+  return [...byMeeting.entries()].map(([label, name]) => ({ label, name })).sort((a, b) => a.label.localeCompare(b.label, 'en'));
+}
+
+export async function meetingChunks(meetingId) {
+  const { rows } = await query(
+    'SELECT idx, status, segments, voices, gaps, duration_sec, error FROM meeting_chunks WHERE meeting_id = $1 ORDER BY idx',
+    [meetingId],
+  );
+  return rows;
+}
+
+async function knownVoicesFor(meetingId) {
+  const { rows } = await query(
+    'SELECT label, name, gender, voice FROM meeting_speakers WHERE meeting_id = $1 ORDER BY label',
+    [meetingId],
+  );
+  return rows.map((r) => ({ speaker: r.label, gender: r.gender, desc: r.voice }));
+}
+
+export async function addChunk(meetingId, idx, buffer, mimeType) {
+  const n = Number(idx) || 0;
+  if (!Number.isFinite(n) || n < 1 || n > MAX_CHUNKS) throw new Error('رقم الجزء غلط');
+  if (!buffer || !buffer.length) throw new Error('الجزء فاضي');
+  if (buffer.length > MAX_CHUNK_BYTES) throw new Error('الجزء أكبر من الحد');
+  await fs.mkdir(dirFor(meetingId), { recursive: true });
+  const file = fileFor(meetingId, n);
+  await fs.writeFile(file, buffer);
+  await query(
+    `INSERT INTO meeting_chunks (meeting_id, idx, bytes, mime, file_path, status)
+     VALUES ($1,$2,$3,$4,$5,'pending')
+     ON CONFLICT (meeting_id, idx) DO UPDATE
+       SET bytes = EXCLUDED.bytes, mime = EXCLUDED.mime, file_path = EXCLUDED.file_path,
+           status = 'pending', error = NULL, segments = NULL`,
+    [meetingId, n, buffer.length, String(mimeType || 'audio/webm').slice(0, 80), file],
+  );
+  await query(
+    `UPDATE meetings SET chunk_count = (SELECT count(*) FROM meeting_chunks WHERE meeting_id = $1),
+       updated_at = now() WHERE id = $1`,
+    [meetingId],
+  );
+  kick();
+  return n;
+}
+
+// ملف تسجيل كامل (من ريكوردر التليفون مثلاً): بنقسّمه بمحلياً لـ١٠ دقايق،
+// وبعدها كل جزء بيمشي في نفس المسار. ffmpeg جاي مع الحزمة فمفيش أي تركيب.
+export async function addUpload(meetingId, sourcePath) {
+  await fs.mkdir(dirFor(meetingId), { recursive: true });
+  const pattern = path.join(dirFor(meetingId), 'seg-%03d.mp3');
+  try {
+    await run(
+      ffmpegPath,
+      ['-hide_banner', '-loglevel', 'error', '-y', '-i', sourcePath, '-vn', '-ac', '1', '-ar', '16000',
+        '-b:a', '32k', '-f', 'segment', '-segment_time', String(SEGMENT_SECONDS), '-reset_timestamps', '1', pattern],
+      { timeout: 600_000, maxBuffer: 8 * 1024 * 1024 },
+    );
+  } catch (err) {
+    throw new Error(`مش قادر أقرا الملف الصوتي ده (${String(err.message || err).slice(0, 120)})`);
+  }
+  const names = (await fs.readdir(dirFor(meetingId))).filter((f) => /^seg-\d+\.mp3$/.test(f)).sort();
+  if (!names.length) throw new Error('مفيش صوت في الملف');
+  if (names.length > MAX_CHUNKS) throw new Error('التسجيل أطول من الحد المسموح');
+  const existing = await query('SELECT coalesce(max(idx), 0) AS max FROM meeting_chunks WHERE meeting_id = $1', [meetingId]);
+  let idx = Number(existing.rows[0].max) || 0;
+  for (const name of names) {
+    const full = path.join(dirFor(meetingId), name);
+    const buffer = await fs.readFile(full);
+    idx += 1;
+    await fs.writeFile(fileFor(meetingId, idx), buffer);
+    await query(
+      `INSERT INTO meeting_chunks (meeting_id, idx, bytes, mime, file_path, status)
+       VALUES ($1,$2,$3,'audio/mpeg',$4,'pending')
+       ON CONFLICT (meeting_id, idx) DO UPDATE
+         SET bytes = EXCLUDED.bytes, mime = EXCLUDED.mime, file_path = EXCLUDED.file_path,
+             status = 'pending', error = NULL, segments = NULL`,
+      [meetingId, idx, buffer.length, fileFor(meetingId, idx)],
+    );
+    await fs.rm(full, { force: true });
+  }
+  await query(
+    `UPDATE meetings SET chunk_count = (SELECT count(*) FROM meeting_chunks WHERE meeting_id = $1),
+       updated_at = now() WHERE id = $1`,
+    [meetingId],
+  );
+  kick();
+  return names.length;
+}
+
+export async function finishRecording(meetingId) {
+  await query(
+    "UPDATE meetings SET status = 'transcribing', updated_at = now() WHERE id = $1 AND status = 'recording'",
+    [meetingId],
+  );
+  kick();
+}
+
+// أخطاء مؤقتة (الموديل مضغوط أو الحد المجاني اتعدى): الجزء بيتأجل ويتعاد
+// بعد شوية بدل ما يتحسب فشل نهائي.
+function isTransient(err) {
+  const text = String(err?.message || err || '');
+  return /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(text);
+}
+
+async function processChunk(row) {
+  try {
+    let buffer = null;
+    try {
+      buffer = await fs.readFile(row.file_path);
+    } catch {
+      throw new Error('ملف الصوت مش موجود (السيرفر اتعمله إعادة تشغيل)');
+    }
+    const known = await knownVoicesFor(row.meeting_id);
+    const { rows: meetingRows } = await query('SELECT trim_silence FROM meetings WHERE id = $1', [row.meeting_id]);
+    const trimEnabled = meetingRows[0] ? meetingRows[0].trim_silence !== false : true;
+    // قص السكوت اختياري. لما يكون مقفول، الجزء بيروح للموديل زي ما هو.
+    let audio = buffer;
+    let gaps = [];
+    if (trimEnabled && buffer.length > 200 * 1024) {
+      const found = await detectSilence(row.file_path);
+      if (found.length) {
+        const trimmedPath = `${row.file_path}.trim.mp3`;
+        try {
+          const trimmed = await trimSilence(row.file_path, found, trimmedPath);
+          if (trimmed) {
+            audio = await fs.readFile(trimmedPath);
+            gaps = trimmed.markers;
+            await fs.rm(trimmedPath, { force: true }).catch(() => {});
+          }
+        } catch (err) {
+          logger.warn('silence trim failed', err, { source: 'meetings.silence', meeting_id: row.meeting_id, idx: row.idx });
+        }
+      }
+    }
+    const { segments, voices, lang } = await transcribeChunk({
+      audio,
+      mimeType: gaps.length ? 'audio/mpeg' : row.mime,
+      knownVoices: known,
+    });
+    // مدة الصوت اللي رايح للموديل فعلاً (المقصوص أو الأصلي)
+    let audioDuration = null;
+    try {
+      const tmp = `${row.file_path}.dur.mp3`;
+      await fs.writeFile(tmp, audio);
+      audioDuration = await probeDuration(tmp);
+      await fs.rm(tmp, { force: true }).catch(() => {});
+    } catch {
+      audioDuration = null;
+    }
+    let finalSegments = segments;
+    if (lang !== 'ar' && segments.length) {
+      try {
+        finalSegments = await translateSegments(segments);
+      } catch (err) {
+        logger.warn('meeting translation failed', err, { source: 'meetings.translate', meeting_id: row.meeting_id, idx: row.idx });
+      }
+    }
+    await query(
+      "UPDATE meeting_chunks SET status = 'done', segments = $2, voices = $3, lang = $4, gaps = $5, duration_sec = $6, error = NULL WHERE id = $1",
+      [row.id, JSON.stringify(finalSegments), JSON.stringify(voices), lang, JSON.stringify(gaps), audioDuration],
+    );
+    await query(
+      `UPDATE meetings SET lang = coalesce(lang, $2), updated_at = now() WHERE id = $1`,
+      [row.meeting_id, lang],
+    );
+    // الصوت الأصلي بنسيبه (لحد ما يتمسح بالتنضيف الدوري) عشان المستخدم يقدر
+    // يرجعله ويعيد المعالجة من غير قص. مفيش حاجة بتتمسح بعد التفريغ.
+    await saveVoices(row.meeting_id, voices);
+    logger.info('meeting chunk transcribed', {
+      source: 'meetings.transcribe',
+      meeting_id: row.meeting_id,
+      idx: row.idx,
+      segments: finalSegments.length,
+      lang,
+    });
+  } catch (err) {
+    const message = String(err?.message || err).slice(0, 400);
+    const attempts = Number(row.attempts || 0) + 1;
+    if (isTransient(err) && attempts < 6) {
+      await query(
+        "UPDATE meeting_chunks SET status = 'pending', attempts = $2, error = $3 WHERE id = $1",
+        [row.id, attempts, message],
+      ).catch(() => {});
+      logger.warn('meeting chunk deferred (transient)', err, {
+        source: 'meetings.transcribe', meeting_id: row.meeting_id, idx: row.idx, attempts,
+      });
+      return { deferred: true };
+    }
+    await query("UPDATE meeting_chunks SET status = 'failed', attempts = $2, error = $3 WHERE id = $1", [row.id, attempts, message]).catch(() => {});
+    logger.warn('meeting chunk failed', err, { source: 'meetings.transcribe', meeting_id: row.meeting_id, idx: row.idx, attempts });
+  }
+  return {};
+}
+
+// بنجمّع أوصاف الأصوات من كل الأجزاء في جدول المتحدثين.
+async function saveVoices(meetingId, voices) {
+  for (const voice of voices) {
+    await query(
+      `INSERT INTO meeting_speakers (meeting_id, label, gender, voice) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (meeting_id, label) DO UPDATE
+         SET gender = coalesce(meeting_speakers.gender, EXCLUDED.gender),
+             voice = coalesce(meeting_speakers.voice, EXCLUDED.voice)`,
+      [meetingId, voice.speaker, voice.gender, voice.desc],
+    ).catch(() => {});
+  }
+}
+
+// ---------- التجميع والتحليل ----------
+
+export function speakerName(speakers, label) {
+  const row = speakers.find((s) => s.label === label);
+  return (row && row.name && row.name.trim()) || label;
+}
+
+export async function buildTranscript(meetingId) {
+  const [chunks, speakers] = await Promise.all([meetingChunks(meetingId), meetingSpeakers(meetingId)]);
+  const lines = [];
+  let offset = 0;
+  let duration = 0;
+  for (const chunk of chunks) {
+    const segments = Array.isArray(chunk.segments) ? chunk.segments : [];
+    const gaps = (Array.isArray(chunk.gaps) ? chunk.gaps : []).slice().sort((a, b) => a.at - b.at);
+    let gapIndex = 0;
+    let lastEnd = 0;
+    for (const seg of segments) {
+      const name = speakerName(speakers, seg.speaker);
+      // سكوت اتشال: بنحط علامة في مكانه في التفريغ
+      while (gapIndex < gaps.length && Number(seg.start) >= Number(gaps[gapIndex].at)) {
+        lines.push({ kind: 'gap', sec: Number(gaps[gapIndex].sec) || 0, at: Math.round(offset) });
+        gapIndex += 1;
+      }
+      lines.push({
+        speaker: seg.speaker,
+        name,
+        text: seg.text,
+        ar: seg.ar || null,
+        at: Math.round(offset + (Number(seg.start) || 0)),
+      });
+      lastEnd = Math.max(lastEnd, Number(seg.end) || 0);
+    }
+    while (gapIndex < gaps.length) {
+      lines.push({ kind: 'gap', sec: Number(gaps[gapIndex].sec) || 0, at: Math.round(offset) });
+      gapIndex += 1;
+    }
+    // تواقيت الموديل بتتقيّد بمدة الصوت الحقيقية للجزء
+    const cap = Number(chunk.duration_sec) || 0;
+    offset += cap ? Math.min(lastEnd, cap) : lastEnd;
+    duration = offset;
+    offset += 2; // فاصل بسيط بين الأجزاء
+  }
+  return { lines, duration, chunks, speakers };
+}
+
+async function finalizeMeeting(meetingId) {
+  const { lines, duration, speakers } = await buildTranscript(meetingId);
+  const failed = await query(
+    "SELECT count(*)::int AS n FROM meeting_chunks WHERE meeting_id = $1 AND status = 'failed'",
+    [meetingId],
+  );
+  const { rows: gapRows } = await query(
+    `SELECT coalesce(sum(gap)::int, 0) AS gap FROM (
+       SELECT jsonb_array_elements(coalesce(gaps, '[]'::jsonb))->>'sec' AS sec,
+              (jsonb_array_elements(coalesce(gaps, '[]'::jsonb))->>'sec')::int AS gap
+         FROM meeting_chunks WHERE meeting_id = $1) t`,
+    [meetingId],
+  ).catch(() => ({ rows: [{ gap: 0 }] }));
+  await query(
+    `UPDATE meetings SET status = 'analyzing', duration_sec = $2, chunk_count = $3,
+       gap_sec = $5, error = $4, updated_at = now() WHERE id = $1`,
+    [
+      meetingId,
+      Math.round(duration),
+      (await meetingChunks(meetingId)).length,
+      failed.rows[0].n ? `فيه ${failed.rows[0].n} جزء مش اتفرّغ` : null,
+      Number(gapRows[0]?.gap) || 0,
+    ],
+  );
+  if (!lines.length) {
+    await query("UPDATE meetings SET status = 'failed', error = 'مفيش كلام مفهوم في التسجيل', updated_at = now() WHERE id = $1", [meetingId]);
+    return;
+  }
+  logger.info('meeting finalized', { source: 'meetings.finalize', meeting_id: meetingId, lines: lines.length, speakers: speakers.length });
+}
+
+// تنضيف الأسماء: أي شكل من أسماء صاحب الحساب الموديل بيكتبه في التحليل بيتحوّل
+// لضمير. القاعدة: مفيش اسم يظهر لمستخدم ما أكّدوش بنفسه — والملخص والنقاط
+// نصوص الموديل، فبتتمرر على التنضيف ده مهما كتب. النداء «يا فلان» بيبقى «أنت»،
+// وغير النداء بيبقى «حضرتك» عشان الجملة تفضل مصرية طبيعية.
+function aliasPattern(alias, vocative) {
+  const map = { 'ا': '[أإآا]', 'ي': '[يى]', 'ه': '[هة]' };
+  const body = [...alias]
+    .map((ch) => (map[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + '[\u064B-\u0652\u0670\u0640]*')
+    .join('');
+  const lead = vocative ? '(?:يا\\s+)' : '';
+  return new RegExp(`(^|[\\s(\\[«"',])(?:${lead})${body}(?=$|[\\s)\\]»"',]|[،؛:.!؟-])`, 'giu');
+}
+
+export function scrubOwnerNames(value) {
+  let out = String(value || '');
+  if (!out.trim()) return out;
+  const aliases = ownerAliases().filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const alias of aliases) {
+    const latin = /[a-z]/i.test(alias);
+    out = out.replace(aliasPattern(alias, true), latin ? '$1you' : '$1أنت');
+    out = out.replace(aliasPattern(alias, false), latin ? '$1you' : '$1حضرتك');
+  }
+  return out
+    .replace(/\(\s*أنت\s*\)/g, 'أنت')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+const ANALYSIS_SYSTEM = `انت بتحلل اجتماع بالعامية المصرية لصاحب الاجتماع.
+المطلوب منك: تلخّص أهم اللي اتقال، وتطلّع النقاط اللي اتكلموا فيها، وتقول لكل نقطة: هل وراها شغل محدد لازم يتعمل (قابلة للتنفيذ) ولا مجرد كلام/معلومة/رأي.
+خليك أمين: لو النقطة عامة أو مجرد رأي، خليها غير قابلة للتنفيذ. لو فيها التزام أو مهمة أو قرار محتاج خطوة، خليها قابلة للتنفيذ.
+اكتب بالعامية المصرية، مختصر وواضح، من غير مبالغة ولا كلام إنشاء.`;
+
+function transcriptText(lines, speakers) {
+  // التحليل بيتعمل على الترجمة العربية لو موجودة، ولو مفيش بياخد النص الأصلي.
+  return lines
+    .map((line) => `[${Math.floor(line.at / 60)}:${String(line.at % 60).padStart(2, '0')}] ${speakerName(speakers, line.speaker)}: ${line.ar || line.text}`)
+    .join('\n');
+}
+
+async function analyzeMeeting(meetingId) {
+  const { lines, speakers } = await buildTranscript(meetingId);
+  if (!lines.length) {
+    await query("UPDATE meetings SET status = 'failed', error = 'مفيش كلام مفهوم في التسجيل', updated_at = now() WHERE id = $1", [meetingId]);
+    return;
+  }
+  const text = transcriptText(lines, speakers);
+  const who = speakers.map((s) => ({ label: s.label, name: speakerName(speakers, s.label), voice: s.voice }));
+  const prompt = `${ownerIdentityHint()}
+
+ودي قايمة المتحدثين في الاجتماع:
+${JSON.stringify(who)}
+
+ودي تفريغ الاجتماع كامل:
+"""
+${text.slice(0, 120000)}
+"""
+
+رجّع JSON بس بالشكل ده:
+{
+ "summary": "ملخص من ٤ لـ٨ سطور: الموضوع، اللي اتقرر، واللي مفتوح",
+ "points": [
+   {"text":"النقطة بكلامك المختصر","speaker":"اسم المتحدث اللي قالها","kind":"decision|action|info|risk","actionable":true,"why":"ليه قابلة للتنفيذ أو لأ","owner":"مين المسؤول لو اتذكر وإلا فاضي","due":"الموعد لو اتذكر وإلا فاضي"}
+ ],
+ "decisions": ["القرارات اللي اتاخدت"],
+ "open": ["اللي لسه محتاج قرار أو متابعة"]
+}
+من ٥ لـ٢٥ نقطة، الأهم الأول، وكل نقطة لازم تكون من كلام الاجتماع فعلاً مش من عندك.
+قواعد الأسماء (مهمة جدًا):
+- متكتبش اسم صاحب الاجتماع في أي مكان (لا الملخص ولا النقاط ولا القرارات). لو هو اللي قال الحاجة، اكتب «أنت» أو «صاحب الاجتماع».
+- أسماء المتحدثين هي اللي في القايمة فوق بس. ممنوع تخترع اسم لأي متحدث أو تكتب اسم سمعته في الكلام.`;
+  const data = await geminiJson({
+    system: ANALYSIS_SYSTEM,
+    parts: [{ text: prompt }],
+    maxOutputTokens: 16384,
+  });
+  // الأسماء المؤكدة بس هي اللي ليها وجود. أي اسم تاني الموديل كتبه بنفسه
+  // بيتشال، والمتحدث يفضل بالرقم بتاعه.
+  const confirmed = new Set(speakers.map((sp) => speakerName(speakers, sp.label)).filter(Boolean));
+  const confirmedLabels = new Set(speakers.map((sp) => sp.label));
+  const cleanName = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    if (confirmedLabels.has(text.toUpperCase())) return text.toUpperCase();
+    return confirmed.has(text) ? text : '';
+  };
+  const points = (Array.isArray(data.points) ? data.points : []).map((p) => {
+    const speaker = cleanName(p?.speaker);
+    let owner = cleanName(p?.owner);
+    // «أنا» بتتحسب بس لما المتحدث نفسه مؤكد إنه صاحب الحساب — مش من تخمين الموديل.
+    const mine = isOwnerName(speaker);
+    if (mine) owner = 'أنت';
+    else if (isOwnerName(owner)) owner = '';
+    return {
+      text: scrubOwnerNames(String(p?.text || '').trim()),
+      speaker,
+      kind: ['decision', 'action', 'info', 'risk'].includes(String(p?.kind)) ? String(p.kind) : 'info',
+      actionable: Boolean(p?.actionable),
+      why: scrubOwnerNames(String(p?.why || '').trim()),
+      owner,
+      due: String(p?.due || '').trim(),
+      mine,
+    };
+  }).filter((p) => p.text);
+  const analysis = {
+    summary: scrubOwnerNames(String(data.summary || '').trim()),
+    points,
+    decisions: (Array.isArray(data.decisions) ? data.decisions : []).map((x) => scrubOwnerNames(String(x).trim())).filter(Boolean),
+    open: (Array.isArray(data.open) ? data.open : []).map((x) => scrubOwnerNames(String(x).trim())).filter(Boolean),
+    at: new Date().toISOString(),
+  };
+  await query(
+    "UPDATE meetings SET status = 'ready', summary = $2, analysis = $3, error = NULL, updated_at = now() WHERE id = $1",
+    [meetingId, analysis.summary, JSON.stringify(analysis)],
+  );
+  // الالتزامات اللي على صاحب الحساب بتتحول مهام في رفيق (مرة واحدة لكل نقطة).
+  try {
+    const { rows: ownerRows } = await query(
+      `SELECT m.user_id FROM meetings m WHERE m.id = $1`,
+      [meetingId],
+    );
+    const userId = ownerRows[0]?.user_id;
+    if (userId) {
+      const added = await addMeetingTasks(userId, meetingId, points);
+      if (added) logger.info('meeting tasks created', { source: 'meetings.tasks', meeting_id: meetingId, added });
+    }
+  } catch (err) {
+    logger.warn('meeting tasks failed', err, { source: 'meetings.tasks', meeting_id: meetingId });
+  }
+
+  logger.info('meeting analyzed', { source: 'meetings.analyze', meeting_id: meetingId, points: points.length });
+}
+
+export async function renameSpeakers(meetingId, mapping) {
+  for (const [label, name] of Object.entries(mapping || {})) {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!/^S\d{1,2}$/.test(label)) continue;
+    await query(
+      `INSERT INTO meeting_speakers (meeting_id, label, name) VALUES ($1,$2,$3)
+       ON CONFLICT (meeting_id, label) DO UPDATE SET name = EXCLUDED.name`,
+      [meetingId, label, clean || null],
+    );
+  }
+  await query("UPDATE meetings SET status = 'analyzing', updated_at = now() WHERE id = $1 AND status <> 'recording'", [meetingId]);
+  kick();
+}
+
+export async function deleteMeeting(userId, meetingId) {
+  await query('DELETE FROM meetings WHERE id = $1 AND user_id = $2', [Number(meetingId) || 0, userId]);
+  await fs.rm(dirFor(meetingId), { recursive: true, force: true }).catch(() => {});
+}
+
+// إعادة معالجة من الصوت الأصلي: بنرجع كل الأجزاء pending وبنسيب الصوت زي ما هو.
+// trim=false معناها «من غير قص سكوت» — المسار الكامل بدون أي حذف.
+// حالة الصوت الأصلي: بنسأل الديسك مش الداتا، لأن /tmp بيتمسح مع أي إعادة نشر
+// وأعمدة file_path بتفضل موجودة. الصفحة بتستخدمها عشان ماتعرضش زرار مش شغال.
+export async function audioStatus(meetingId) {
+  const { rows } = await query(
+    'SELECT idx, file_path FROM meeting_chunks WHERE meeting_id = $1 AND file_path IS NOT NULL ORDER BY idx',
+    [meetingId],
+  );
+  const missing = [];
+  for (const row of rows) {
+    try {
+      await fs.access(row.file_path);
+    } catch {
+      missing.push(row.idx);
+    }
+  }
+  return { total: rows.length, missing, ok: rows.length > 0 && missing.length === 0 };
+}
+
+export async function reprocessMeeting(meetingId, { trim = true } = {}) {
+  const { rows } = await query(
+    `SELECT count(*)::int AS total FROM meeting_chunks WHERE meeting_id = $1`,
+    [meetingId],
+  );
+  if (!rows[0]?.total) return { ok: false, error: 'مفيش أجزاء صوت متخزنة للاجتماع ده.' };
+  // عمود file_path بيفضل في الداتا حتى بعد ما الملف نفسه يروح (إعادة نشر
+  // السيرفر بتمسح /tmp). فبنشوف الملفات على الديسك قبل أي حاجة: من غير الفحص
+  // ده كنا بنصفّر الملخص والنقاط وبعدين كل جزء يفشل، يعني بنضيّع اجتماع سليم.
+  const audio = await audioStatus(meetingId);
+  if (!audio.total) return { ok: false, error: 'الصوت الأصلي مش موجود (السيرفر اتعمله إعادة نشر).' };
+  if (audio.missing.length) {
+    return {
+      ok: false,
+      error: audio.missing.length === audio.total
+        ? 'الصوت الأصلي مش موجود على السيرفر (اتشال بعد إعادة النشر أو بعد ٤٨ ساعة)، فمينفعش نعيد المعالجة. الملخص والنقاط اللي موجودين هما آخر نسخة سليمة.'
+        : `الصوت الأصلي ناقص: ${audio.missing.length} من ${audio.total} جزء مش موجود. مش هنعيد المعالجة عشان ما نضيّعش النص الحالي.`,
+    };
+  }
+  await query(
+    `UPDATE meetings SET trim_silence = $2, status = 'transcribing', summary = NULL, analysis = NULL,
+       error = NULL, analysis_attempts = 0, gap_sec = 0, updated_at = now() WHERE id = $1`,
+    [meetingId, trim],
+  );
+  await query(
+    `UPDATE meeting_chunks SET status = 'pending', segments = NULL, voices = NULL, gaps = NULL,
+       error = NULL, attempts = 0 WHERE meeting_id = $1`,
+    [meetingId],
+  );
+  kick();
+  return { ok: true };
+}
+
+// الصوت الأصلي بيتخزن لحد ٤٨ ساعة (وبحد أقصى للحجم)، وبعد كده بيتشال تلقائي.
+export async function pruneAudio({ keepHours = 48, maxMb = 600 } = {}) {
+  try {
+    const { rows } = await query(
+      `SELECT id FROM meetings
+        WHERE created_at < now() - ($1 || ' hours')::interval AND status IN ('ready','failed')`,
+      [String(keepHours)],
+    );
+    for (const row of rows) await fs.rm(dirFor(row.id), { recursive: true, force: true }).catch(() => {});
+    // حد أقصى للحجم: بنمسح الأقدم الأول
+    const { rows: dirs } = await query(
+      "SELECT id FROM meetings WHERE status IN ('ready','failed') ORDER BY id DESC",
+    );
+    let total = 0;
+    const limit = maxMb * 1024 * 1024;
+    for (const row of dirs) {
+      const dir = dirFor(row.id);
+      let size = 0;
+      try {
+        const names = await fs.readdir(dir);
+        for (const name of names) {
+          const st = await fs.stat(path.join(dir, name)).catch(() => null);
+          if (st) size += st.size;
+        }
+      } catch {
+        continue;
+      }
+      total += size;
+      if (total > limit) await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  } catch (err) {
+    logger.warn('audio prune failed', err, { source: 'meetings.prune' });
+  }
+}
+
+export async function requeue(meetingId) {
+  await query("UPDATE meetings SET status = 'transcribing', updated_at = now() WHERE id = $1", [meetingId]);
+  kick();
+}
+
+// ---------- الحلقة اللي بتشتغل في الخلفية ----------
+
+let pumping = false;
+let kickTimer = null;
+
+export function kick() {
+  if (kickTimer) return;
+  kickTimer = setTimeout(() => {
+    kickTimer = null;
+    pump().catch((err) => logger.warn('meetings pump failed', err, { source: 'meetings.pump' }));
+  }, 200);
+}
+
+export async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (;;) {
+      const { rows } = await query(
+        `SELECT c.* FROM meeting_chunks c JOIN meetings m ON m.id = c.meeting_id
+          WHERE c.status = 'pending' AND m.status IN ('recording','transcribing')
+          ORDER BY c.meeting_id, c.idx LIMIT 1`,
+      );
+      if (!rows.length) break;
+      const result = await processChunk(rows[0]);
+      if (result && result.deferred) {
+        // بنستنى دقيقة قبل ما نعيد المحاولة، عشان ما نضربش الموديل وهو مضغوط.
+        setTimeout(() => kick(), 60_000);
+        break;
+      }
+    }
+    const { rows: toMerge } = await query(
+      `SELECT m.id FROM meetings m
+        WHERE m.status = 'transcribing'
+          AND NOT EXISTS (SELECT 1 FROM meeting_chunks c WHERE c.meeting_id = m.id AND c.status = 'pending')`,
+    );
+    for (const row of toMerge) await finalizeMeeting(row.id);
+
+    const { rows: toAnalyze } = await query(
+      "SELECT id, analysis_attempts FROM meetings WHERE status = 'analyzing' ORDER BY id LIMIT 3",
+    );
+    let deferred = false;
+    for (const row of toAnalyze) {
+      try {
+        await analyzeMeeting(row.id);
+      } catch (err) {
+        const message = String(err?.message || err).slice(0, 300);
+        const attempts = Number(row.analysis_attempts || 0) + 1;
+        if (isTransient(err) && attempts < 6) {
+          await query(
+            "UPDATE meetings SET analysis_attempts = $2, error = $3, updated_at = now() WHERE id = $1",
+            [row.id, attempts, message],
+          ).catch(() => {});
+          deferred = true;
+          logger.warn('meeting analysis deferred (transient)', err, { source: 'meetings.analyze', meeting_id: row.id, attempts });
+        } else {
+          await query("UPDATE meetings SET status = 'failed', error = $2, updated_at = now() WHERE id = $1", [row.id, message]).catch(() => {});
+          logger.warn('meeting analysis failed', err, { source: 'meetings.analyze', meeting_id: row.id });
+        }
+      }
+    }
+    if (deferred) setTimeout(() => kick(), 60_000);
+    pruneAudio().catch(() => {});
+  } finally {
+    pumping = false;
+  }
+}
+
+// مع كل تشغيل: أي اجتماع كان بيتفرّغ وقت إعادة التشغيل بنكمّل عليه.
+export async function resumeOnBoot() {
+  await query(
+    "UPDATE meeting_chunks SET status = 'failed', error = 'السيرفر اتعمله إعادة تشغيل قبل التفريغ' WHERE status = 'pending' AND file_path IS NOT NULL AND created_at < now() - interval '1 hour'",
+  ).catch(() => {});
+  pruneAudio().catch(() => {});
+  kick();
+}
+
+
+

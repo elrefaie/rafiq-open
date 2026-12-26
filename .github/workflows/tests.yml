@@ -1,0 +1,38 @@
+# التستات بتشتغل هنا مش جوه الخدمة: الخطة المجانية على Render مش حمل git clone
+# وتشغيل ٩٩ تست جوه نفس الكونتينر. رفيق بيدمج بس لما التشغيل ده يبقى أخضر.
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rafiq_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install
+        run: npm ci
+      - name: Smoke tests
+        run: node test/smoke.mjs
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5433/rafiq_test
+          TZ: Africa/Cairo

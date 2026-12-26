@@ -1,0 +1,8 @@
+[Unit]
+Description=Rafiq — backup the database
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rafiq-backup
+Nice=10
+IOSchedulingClass=idle

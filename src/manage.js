@@ -1,0 +1,133 @@
+// إدارة بيانات المستخدم: تذكيرات وملاحظات. كل دالة بتاخد userId وبتفلتر عليه
+// في نفس الاستعلام، فحتى لو الـid جاي غلط من الموديل مفيش طريقة توصل لبيانات
+// مستخدم تاني. الحذف والإلغاء بيتنفذوا هنا بس بعد ما المستخدم يدوس تأكيد.
+import { config } from './config.js';
+import { query } from './db.js';
+import { logger } from './logger.js';
+import { removeNoteFile } from './notes.js';
+import { formatLocalFull, parseWhen } from './time.js';
+
+export async function listReminders(userId, { limit = 10 } = {}) {
+  const { rows } = await query(
+    `SELECT id, text, due_at
+       FROM reminders
+      WHERE user_id = $1 AND status = 'pending'
+      ORDER BY due_at ASC
+      LIMIT $2`,
+    [userId, limit],
+  );
+  return rows;
+}
+
+export async function listNotes(userId, { limit = 10 } = {}) {
+  const { rows } = await query(
+    `SELECT id, title, body, tags, created_at
+       FROM notes
+      WHERE user_id = $1
+      ORDER BY created_at DESC
+      LIMIT $2`,
+    [userId, limit],
+  );
+  return rows;
+}
+
+export async function findReminder(userId, id) {
+  const { rows } = await query(
+    'SELECT id, text, due_at, status FROM reminders WHERE id = $1 AND user_id = $2',
+    [id, userId],
+  );
+  return rows[0] || null;
+}
+
+export async function findNote(userId, id) {
+  const { rows } = await query(
+    'SELECT id, title, body, tags, slug FROM notes WHERE id = $1 AND user_id = $2',
+    [id, userId],
+  );
+  return rows[0] || null;
+}
+
+export async function editReminder(userId, id, { text = null, when = null, tz = config.timezone } = {}) {
+  const current = await findReminder(userId, id);
+  if (!current) return { ok: false, error: 'مفيش تذكير بالرقم ده عندك.' };
+  if (current.status !== 'pending') return { ok: false, error: 'التذكير ده مش منتظر أصلًا.' };
+
+  let due = current.due_at;
+  if (when) {
+    const parsed = parseWhen(when, { tz });
+    if (!parsed.ok) return { ok: false, error: `مش قادر أفهم الوقت "${when}". ${parsed.error}` };
+    due = parsed.due;
+  }
+  const newText = text ? String(text).trim() : current.text;
+  const { rows } = await query(
+    `UPDATE reminders SET text = $1, due_at = $2
+      WHERE id = $3 AND user_id = $4 AND status = 'pending'
+      RETURNING id, text, due_at`,
+    [newText, due, id, userId],
+  );
+  if (!rows.length) return { ok: false, error: 'التذكير اتغيّر قبل كده.' };
+  return {
+    ok: true,
+    reminder: rows[0],
+    due_at_local: formatLocalFull(new Date(rows[0].due_at), tz),
+  };
+}
+
+export async function editNote(userId, id, { title = null, body = null, tags = null } = {}) {
+  const current = await findNote(userId, id);
+  if (!current) return { ok: false, error: 'مفيش ملاحظة بالرقم ده عندك.' };
+  const { rows } = await query(
+    `UPDATE notes
+        SET title = $1, body = $2, tags = $3, updated_at = now()
+      WHERE id = $4 AND user_id = $5
+      RETURNING id, title, body, tags`,
+    [title ? String(title).trim() : current.title, body ? String(body) : current.body, tags || current.tags, id, userId],
+  );
+  return { ok: true, note: rows[0] };
+}
+
+// الإلغاء مش حذف: التذكير بيفضل في الداتابيز بحالة canceled، فلو المستخدم
+// غلط يقدر يتأكد إنه كان موجود وإيه اللي حصل فيه.
+export async function cancelReminder(userId, id) {
+  const { rows } = await query(
+    `UPDATE reminders SET status = 'canceled'
+      WHERE id = $1 AND user_id = $2 AND status = 'pending'
+      RETURNING id, text, due_at`,
+    [id, userId],
+  );
+  return rows[0] || null;
+}
+
+export async function deleteNote(userId, id) {
+  const { rows } = await query(
+    'DELETE FROM notes WHERE id = $1 AND user_id = $2 RETURNING id, title, slug',
+    [id, userId],
+  );
+  const removed = rows[0];
+  if (removed) await removeNoteFile(removed.slug);
+  logger.info('note deleted', { source: 'manage.deleteNote', id: removed?.id || null });
+  return removed || null;
+}
+
+export function formatManageList({ reminders = [], notes = [], tz = config.timezone } = {}) {
+  const lines = [];
+  if (reminders.length) {
+    lines.push('⏰ التذكيرات المنتظرة:');
+    for (const row of reminders) {
+      lines.push(`• [${row.id}] ${row.text} — ${formatLocalFull(new Date(row.due_at), tz)}`);
+    }
+  } else {
+    lines.push('⏰ مفيش تذكيرات منتظرة.');
+  }
+  lines.push('');
+  if (notes.length) {
+    lines.push('📝 آخر الملاحظات:');
+    for (const row of notes) {
+      const first = String(row.body || '').split('\n')[0].slice(0, 60);
+      lines.push(`• [${row.id}] ${row.title}${first && first !== row.title ? ` — ${first}` : ''}`);
+    }
+  } else {
+    lines.push('📝 مفيش ملاحظات.');
+  }
+  return lines.join('\n');
+}
