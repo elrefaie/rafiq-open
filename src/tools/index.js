@@ -30,7 +30,7 @@ import { changesTool } from './changes.js';
 const definitions = [
   {
     name: 'make_image',
-    description: 'يولّد صورة جديدة من وصف نصي ويبعتها للمستخدم على تليجرام. ده توليد من كلام بس. لو المستخدم عايز يعدّل صورة هو بعتها، استخدم أداة edit_photo مش الأداة دي.',
+    description: 'Generates a new image from a text description and sends it to the user on Telegram. This is generation from words only. If the user wants to edit a photo they sent, use the edit_photo tool, not this one.',
     parameters: {
       type: 'object',
       properties: {
@@ -45,7 +45,7 @@ const definitions = [
   {
     name: 'edit_photo',
     description:
-      'يعدّل صورة المستخدم اللي بعتها قبل كده (آخر نص ساعة) حسب وصفه: هدوم، خلفية، إضاءة، ستايل، من غير ما يغيّر شخصه. بياخد آخر صورة كمرجع ويرجّع الصورة المعدّلة في الشات. استخدمه لما يقول «عدّل صورتي» أو «غيّر الهدوم» أو «خليها بالليل» وهو باعت صورة. لو رجع خطأ، قول له بصراحة إنك مش قادر تعدّل الصورة دي.',
+      'Edits a photo the user sent earlier (within the last half hour) as described: clothes, background, lighting, style, without changing who the person is. It takes the last photo as a reference and returns the edited image in the chat. Use it when they say "edit my photo", "change the clothes" or "make it night" and they have sent a photo. If it returns an error, tell them plainly that you cannot edit this photo.',
     parameters: {
       type: 'object',
       properties: {
@@ -58,7 +58,7 @@ const definitions = [
   {
     name: 'send_file',
     description:
-      'يبعت ملف للمستخدم على تليجرام كـdocument. المسموح: pdf, docx, xlsx, csv, txt, md, json, png, jpg, zip — والحد ٤٥ ميجا. اكتب المحتوى النصي في content لو الملف نصي، أو ابعت مسار ملف موجود جوه مجلد الملفات المؤقت.',
+      'Sends a file to the user on Telegram as a document. Allowed: pdf, docx, xlsx, csv, txt, md, json, png, jpg, zip - up to 45 MB. Put the text content in content when the file is text, or pass the path of a file inside the temporary files folder.',
     parameters: {
       type: 'object',
       properties: {
@@ -72,7 +72,7 @@ const definitions = [
   {
     name: 'send_voice',
     description:
-      'يبعت رسالة صوتية (فويس نوت) بالعامية المصرية من نص. استخدمه لما المستخدم يقول «ابعتلي فويس» أو «قولي كلامي بصوتك» أو لما تحس إن الرد أحسن يتسمع مش يتقرأ.',
+      'Sends a voice note read from text. Use it when the user says "send me a voice note" or "say that in your voice", or when the reply would work better heard than read.',
     parameters: {
       type: 'object',
       properties: {
@@ -84,7 +84,7 @@ const definitions = [
   {
     name: 'self_edit',
     description:
-      'للمالك بس: يعدّل كود رفيق نفسه. بترفع التعديل على فرع وبتفتح PR للمراجعة، ومابتدمجش حاجة لوحدها. ابعت محتوى الملف كامل بعد التعديل. مسموح ملفات محددة بس (أدوات، صفحات الويب، الأخبار، الوظايف، الحالة، الملخصات)، وممنوع أي ملف أمان أو إعدادات أو صلاحيات.',
+      'Owner only: edits Rafiq own code. The edit goes up on a branch and opens a PR for review, and nothing merges by itself. Send the full file content after the edit. Only certain files are allowed (tools, web pages, news, jobs, status, summaries), and any security, settings or permissions file is forbidden.',
     parameters: {
       type: 'object',
       properties: {
@@ -114,14 +114,14 @@ const definitions = [
   {
     name: 'members',
     description:
-      'للمالك بس: يعرض الأعضاء واستخدامهم النهاردة، ويوقف عضو أو يرجّعه، ويلغي عضو بعد تأكيد. استخدمه لما المالك يسأل عن الأعضاء أو عايز يوقف حد.',
+      'Owner only: lists the members and their usage today, suspends or restores a member, and removes a member after a confirmation. Use it when the owner asks about the members or wants to suspend someone.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['list', 'usage', 'errors', 'suspend', 'activate', 'remove'],
-          description: 'list للأعضاء، usage لاستخدام النهاردة، errors لآخر الأخطاء، suspend للإيقاف، activate للرجوع، remove للإلغاء (بيبعت زرار تأكيد)',
+          description: 'list for the members, usage for today usage, errors for the latest errors, suspend to suspend, activate to restore, remove to remove (sends a confirm button)',
         },
         id: { type: 'integer', description: 'the member id from the list' },
       },
