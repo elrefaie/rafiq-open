@@ -6,7 +6,7 @@ import { routes } from './routes/index.js';
 export function createServer() {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    // prefix:true معناها إن الراوت بيخدم كل ما تحته (زي /web/media/<id>).
+    // prefix:true means the route serves everything under it (like /web/media/<id>).
     const route = routes.find((r) => r.method === req.method
       && (r.prefix ? (url.pathname === r.path || url.pathname.startsWith(`${r.path}/`)) : r.path === url.pathname));
     if (!route) {
