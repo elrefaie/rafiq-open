@@ -1,11 +1,11 @@
-// نسخة احتياطية يومية: بنجمع جداول رفيق المهمة في JSON واحد مضغوط ونبعته
-// للمالك على تليجرام كملف. مجاني، وبيطلع الملف برّه Render (اللي مساحته مؤقتة
-// ومبتنفعش للتخزين الطويل)، وبيتسجل اليوم عشان مايتكررش.
+// A daily backup: the important tables are collected into one compressed JSON file and sent to the
+// owner on Telegram as a file. It is free, it puts the file outside the hosting platform (whose disk
+// is temporary and no good for long storage), and the day is recorded so it does not repeat.
 import { gzipSync } from 'node:zlib';
 import { query } from './db.js';
 import { logger } from './logger.js';
 
-// مفيش أسرار هنا: مفيش توكنات ولا باسوردات، بس بيانات المستخدمين نفسها.
+// No secrets here: no tokens and no passwords, just the users' own data.
 const TABLES = [
   ['users', 'SELECT id, chat_id, display_name, role, status, invite_code, timezone, created_at, last_seen_at FROM users ORDER BY id'],
   ['notes', 'SELECT id, user_id, title, body, tags, slug, created_at, updated_at FROM notes ORDER BY id'],
