@@ -7,13 +7,13 @@ export async function notesTool(args, user) {
 
   if (action === 'save') {
     const body = String(args?.body || '').trim();
-    if (!body) return { ok: false, error: 'نص الملاحظة مطلوب.' };
+    if (!body) return { ok: false, error: 'The note text is required.' };
     const title = String(args?.title || '').trim() || body.split('\n')[0].slice(0, 60);
     const rawTags = args?.tags;
     const tags = Array.isArray(rawTags)
       ? rawTags.map((t) => String(t).trim()).filter(Boolean)
       : String(rawTags || '')
-          .split(/[,،]/)
+          .split(/,/)
           .map((t) => t.trim())
           .filter(Boolean);
 
@@ -23,7 +23,7 @@ export async function notesTool(args, user) {
       [user.id, title, body, tags, slug],
     );
     const file = await writeNoteFile(rows[0]);
-    // الملاحظة بتتفهرس للذاكرة الدلالية في الخلفية؛ لو pgvector مش متاح بتتخطى.
+    // The note is indexed for semantic memory in the background; if pgvector is not available it is skipped.
     indexChunk({
       userId: user.id,
       source: 'note',
@@ -36,13 +36,13 @@ export async function notesTool(args, user) {
       title: rows[0].title,
       tags: rows[0].tags,
       markdown_file: file,
-      message: 'الملاحظة اتحفظت.',
+      message: 'Note saved.',
     };
   }
 
   if (action === 'search') {
     const q = String(args?.query || '').trim();
-    if (!q) return { ok: false, error: 'كلمة البحث مطلوبة.' };
+    if (!q) return { ok: false, error: 'A search term is required.' };
     const like = `%${q}%`;
     const { rows } = await query(
       `SELECT id, title, body, tags, created_at
@@ -63,9 +63,9 @@ export async function notesTool(args, user) {
         created_at: r.created_at,
         body: r.body.length > 800 ? `${r.body.slice(0, 800)}…` : r.body,
       })),
-      message: rows.length ? 'دي الملاحظات اللي لقيتها.' : 'مفيش ملاحظات مطابقة.',
+      message: rows.length ? 'Here are the notes that matched.' : 'No matching notes.',
     };
   }
 
-  return { ok: false, error: 'action لازم تكون save أو search.' };
+  return { ok: false, error: 'action must be save or search.' };
 }
