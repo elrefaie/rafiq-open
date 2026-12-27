@@ -1,7 +1,7 @@
-// تعديل صورة المستخدم: بياخد آخر صورة بعتها كمرجع + وصف التعديل، ويرجّع
-// صورة جديدة في نفس الشات. الموديل FLUX.2 [klein] 4B على Cloudflare Workers AI
-// (خطة Workers Free: 10,000 Neuron في اليوم، وتعديل صورة 1 ميجابكسل ≈ 104 Neuron).
-// الـbody لازم multipart/form-data — JSON بيرجع 5006 "required properties at '/' are 'multipart'".
+// Editing the user's photo: takes the last photo they sent as a reference plus a description of
+// the edit, and returns a new image in the same chat. The model is FLUX.2 [klein] 4B on Cloudflare
+// Workers AI (Workers Free plan: 10,000 Neurons a day, and a 1-megapixel edit is about 104 Neurons).
+// The body must be multipart/form-data - JSON returns 5006 "required properties at '/' are 'multipart'".
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 import { recentMedia, mediaMarker, saveMedia } from '../media-store.js';
@@ -9,8 +9,8 @@ import { recordUsage, usageToday } from '../usage.js';
 import { shrinkImage } from '../media.js';
 import { callTelegramFile } from '../telegram-api.js';
 
-// الموديلات بالترتيب اللي بنجرب بيه. الأول هو اللي ظاهر في كتالوج حساب
-// Cloudflare (JSON + صور مرجعية)، والتاني القديم (multipart) كاحتياطي.
+// The models in the order they are tried. The first is the one shown in the Cloudflare account
+// catalog (JSON with reference images), and the older one (multipart) is the fallback.
 export const MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
 export const FALLBACK_MODEL = 'black-forest-labs/flux-3-image-klein';
 export const DEFAULT_DAILY_CAP = 20;
@@ -27,7 +27,7 @@ export function dailyCap() {
 function endpointFor(model) {
   const account = config.llm.cloudflare.accountId;
   const base = String(config.llm.cloudflare.baseUrl || '').replace(/\/v1\/?$/, '');
-  // baseUrl في الإعدادات بينتهي بـ/ai/v1، فبعد شيل /v1 بيفضل .../ai ونضيف عليه /run.
+  // baseUrl in the settings ends with /ai/v1, so after dropping /v1 what is left is .../ai and /run is appended.
   return `${base}/run/${model}`;
 }
 
@@ -59,26 +59,26 @@ async function postMultipart(model, { bytes, mime, prompt, width, height }) {
 
 function classify(res, errText) {
   if (res.status === 429 || /quota|rate limit|exceeded|neurons/i.test(errText)) return 'quota';
-  // Cloudflare بيرفض الناتج بجملة "Your output has been flagged" — ده رفض محتوى مش عطل.
+  // Cloudflare rejects the output with "Your output has been flagged" - that is a content refusal, not an outage.
   if (/nsfw|safety|blocked|refus|flagged|content policy/i.test(errText)) return 'refused';
   if (res.status === 404 || /not found|no such model|does not exist/i.test(errText)) return 'model-missing';
   return 'failed';
 }
 
-// بيرجّع {ok:true, bytes, mime, model} أو {ok:false, errorKind, message, attempts}
+// Returns {ok:true, bytes, mime, model} or {ok:false, errorKind, message, attempts}
 // errorKind: 'no-credentials' | 'quota' | 'refused' | 'model-missing' | 'failed'
 export async function editImage({ bytes, mime, prompt, width, height } = {}) {
   if (!cloudflareReady()) return { ok: false, errorKind: 'no-credentials' };
   const text = String(prompt || '').trim();
-  if (!text) return { ok: false, errorKind: 'failed', message: 'محتاج وصف التعديل.' };
-  if (!Buffer.isBuffer(bytes) || !bytes.length) return { ok: false, errorKind: 'failed', message: 'مفيش صورة مرجعية.' };
+  if (!text) return { ok: false, errorKind: 'failed', message: 'An edit description is needed.' };
+  if (!Buffer.isBuffer(bytes) || !bytes.length) return { ok: false, errorKind: 'failed', message: 'There is no reference image.' };
 
   const b64 = bytes.toString('base64');
   const type = mime || 'image/jpeg';
   const attempts = [
-    // اللي اتأكد بنداء حقيقي إنه شغال على الحساب ده: multipart + input_image_0.
+    // The one confirmed by a real call on this account: multipart + input_image_0.
     { model: MODEL, kind: 'multipart', run: () => postMultipart(MODEL, { bytes, mime: type, prompt: text, width, height }) },
-    // بديل لو الموديل ده اتقفل يوم من الأيام: الكتالوج بيعرضه بـJSON وصور مرجعية.
+    // A replacement if that model is ever retired: the catalog lists it with JSON and reference images.
     { model: FALLBACK_MODEL, kind: 'json-data-uri', run: () => postJson(FALLBACK_MODEL, { prompt: text.slice(0, 800), images: [`data:${type};base64,${b64}`], resolution: '1k' }) },
     { model: FALLBACK_MODEL, kind: 'json-base64', run: () => postJson(FALLBACK_MODEL, { prompt: text.slice(0, 800), images: [b64], resolution: '1k' }) },
   ];
@@ -113,13 +113,13 @@ export async function editImage({ bytes, mime, prompt, width, height } = {}) {
         }
       }
       tried.push({ model: attempt.model, kind: attempt.kind, status: res.status, error: 'no image in response' });
-      lastMessage = 'رد من غير صورة.';
+      lastMessage = 'A reply with no image.';
       continue;
     }
     lastKind = classify(res, errText);
     lastMessage = `${res.status} ${errText}`.slice(0, 240);
     tried.push({ model: attempt.model, kind: attempt.kind, status: res.status, kindError: lastKind, error: errText.slice(0, 160) });
-    // لو الحصة خلصت أو الموديل رفض، مفيش فايدة من تجربة شكل تاني.
+    // If the quota is used up or the model refused, trying another shape is pointless.
     if (lastKind === 'quota' || lastKind === 'refused') break;
   }
 
@@ -129,23 +129,23 @@ export async function editImage({ bytes, mime, prompt, width, height } = {}) {
 
 export async function editPhotoTool(args = {}, user = {}) {
   const prompt = String(args.prompt || args.edit || '').trim();
-  if (!prompt) return { ok: false, error: 'محتاج وصف التعديل.' };
+  if (!prompt) return { ok: false, error: 'An edit description is needed.' };
 
   const cap = dailyCap();
   const used = Number((await usageToday(user.id, user.timezone || config.timezone).catch(() => ({}))).image_edits || 0);
   if (used >= cap) {
-    return { ok: false, errorKind: 'quota', error: 'تعديل الصور النهاردة وصل للحد. جرّب تاني بكرة.' };
+    return { ok: false, errorKind: 'quota', error: 'Image editing has hit today\'s limit. Try again tomorrow.' };
   }
 
-  // ساعتين زي إعادة إرفاق الصورة مع الرسائل النصية، عشان لو المستخدم طلب
-  // التعديل بعد ما بعت الصورة بفترة قصيرة الأداة تلاقيها.
+  // Two hours, like re-attaching the photo with text messages, so a user who asks for the
+  // edit a short while after sending the photo still has it found.
   const last = await recentMedia(user.id, { kind: 'photo', minutes: 120 }).catch((err) => {
     logger.warn('recentMedia failed', { source: 'tools.image_edit', error: String(err?.message || err).slice(0, 200) });
     return null;
   });
   if (!last) {
     logger.warn('no recent photo', { source: 'tools.image_edit', user_id: user.id });
-    return { ok: false, errorKind: 'no-photo', error: 'مفيش صورة مرفقة. اطلب من المستخدم يبعتها تاني.' };
+    return { ok: false, errorKind: 'no-photo', error: 'No photo attached. Ask the user to send it again.' };
   }
   logger.info('photo edit start', {
     source: 'tools.image_edit',
@@ -166,11 +166,11 @@ export async function editPhotoTool(args = {}, user = {}) {
 
   if (!result.ok) {
     const messages = {
-      quota: 'حد تعديل الصور خلص دلوقتي، والبديل إني أعملك صورة مشهد من غير وشك.',
-      refused: 'الموديل رفض يعدّل الصورة دي.',
-      'no-credentials': 'خدمة تعديل الصور مش متظبطة.',
-      'model-missing': 'موديل تعديل الصور مش متاح على الحساب.',
-      failed: 'تعديل الصورة فشل لأن خدمة Cloudflare ردت بخطأ غير متوقع. جرّب تاني بعد شوية، ولو استمر الإرسال اطلب تعديل أبسط أو ابعت صورة أصغر.',
+      quota: 'The image-edit limit is used up right now, and the alternative is a scene image without your face.',
+      refused: 'The model refused to edit this image.',
+      'no-credentials': 'The image editing service is not set up.',
+      'model-missing': 'The image edit model is not available on this account.',
+      failed: 'The image edit failed because Cloudflare returned an unexpected error. Try again in a moment, and if it keeps failing ask for a simpler edit or send a smaller image.',
     };
     return { ok: false, errorKind: result.errorKind, error: messages[result.errorKind] || messages.failed };
   }
@@ -184,8 +184,8 @@ export async function editPhotoTool(args = {}, user = {}) {
       name: 'edited.jpg',
     }).catch(() => null);
   }
-  // العلامة بتتحط قبل نص الرد عشان الصورة تظهر في الشات على الويب.
+  // The marker goes before the reply text so the image shows in the chat on the web.
   if (mediaId && typeof user === 'object') user.pendingMediaMarker = mediaMarker(mediaId, 'photo');
   await recordUsage(user.id, 'image_edits', user.timezone || config.timezone).catch(() => null);
-  return { ok: true, text: 'الصورة المعدّلة جاهزة وبعتهالك.' };
+  return { ok: true, text: 'The edited image is ready and has been sent.' };
 }
