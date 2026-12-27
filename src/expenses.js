@@ -1,34 +1,34 @@
-// المصاريف: «صرفت ٢٥٠ بنزين» بتتسجل في جدول expenses، بس مش على طول:
-// بتتسجل بحالة pending، ورفيق بيبعت زرار تأكيد، ولو المستخدم أكّد بتبقى confirmed.
-// كده لو الموديل فهم المبلغ أو الفئة غلط، مفيش حاجة غلط بتتحفظ.
+// Expenses: "spent 250 on fuel" is recorded in the expenses table, but not straight away:
+// it is recorded as pending, Rafiq sends a confirm button, and if the user confirms it becomes confirmed.
+// That way, if the model read the amount or the category wrong, nothing wrong is saved.
 import { query } from './db.js';
 
 export const CATEGORIES = [
-  'بنزين',
-  'مواصلات',
-  'أكل',
-  'فواتير',
-  'صيانة',
-  'تسوق',
-  'صحة',
-  'تعليم',
-  'ترفيه',
-  'شغل',
-  'تحويلات',
-  'تاني',
+  'fuel',
+  'transport',
+  'food',
+  'bills',
+  'maintenance',
+  'shopping',
+  'health',
+  'education',
+  'entertainment',
+  'work',
+  'transfers',
+  'other',
 ];
 
 export function normalizeCategory(value) {
   const raw = String(value || '').trim();
-  if (!raw) return 'تاني';
+  if (!raw) return 'other';
   const hit = CATEGORIES.find((c) => c === raw || raw.includes(c));
   return hit || raw.slice(0, 40);
 }
 
-// المبلغ: أرقام إنجليزي أو عربي، ونقبل كسور.
+// The amount: digits with an optional decimal part.
 export function parseAmount(value) {
   const raw = String(value ?? '')
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    
     .replace(/[,\s]/g, '')
     .replace(/[^\d.]/g, '');
   const amount = Number(raw);
@@ -59,32 +59,32 @@ export async function setStatus(userId, id, status) {
 export function formatDraft(expense) {
   const note = expense.note ? ` (${expense.note})` : '';
   return [
-    'سجّلتها كده، أكّد؟',
-    `المبلغ: ${expense.amount} جنيه`,
-    `الفئة: ${expense.category}${note}`,
-    'لو حاجة منهم غلط، عدّلها من الزرار اللي تحت.',
+    'Recorded like this, confirm?',
+    `Amount: ${expense.amount} EGP`,
+    `Category: ${expense.category}${note}`,
+    'If anything is wrong, fix it with the buttons below.',
   ].join('\n');
 }
 
-// الشهر الحالي بصيغة YYYY-MM بتوقيت الخدمة (أفريقيا/القاهرة).
+// The current month as YYYY-MM in the service timezone (Africa/Cairo).
 export function currentMonth(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
-// اسم الشهر بالعربي: «2026-12» تبقى «ديسمبر ٢٠٢٦» عشان تبان مفهومة في الواجهة والرسايل.
-const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+// The month name: 2026-12 becomes December 2026 so it reads clearly in the interface and the messages.
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export function monthLabel(month) {
   const match = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
   if (!match) return month || '';
   const name = MONTH_NAMES[Number(match[2]) - 1];
   if (!name) return month;
-  const year = match[1].replace(/\d/g, (digit) => '٠١٢٣٤٥٦٧٨٩'[Number(digit)]);
+  const year = match[1];
   return `${name} ${year}`;
 }
 
 export async function monthlyReport(userId, month = null) {
-  // month بصيغة YYYY-MM، ولو مش موجود بنستخدم الشهر الحالي.
+  // month as YYYY-MM, and when it is missing we use the current month.
   const { rows } = await query(
     `SELECT to_char(spent_at, 'YYYY-MM') AS month,
             category,
@@ -100,8 +100,8 @@ export async function monthlyReport(userId, month = null) {
     [userId, month ? `${month}-01` : null],
   );
   const total = rows.reduce((sum, row) => sum + Number(row.total), 0);
-  // من غير صفوف مفيش شهر في النتيجة، وكارت «الشهر» في الواجهة كان بيطلع فاضي.
-  // بنرجع الشهر المطلوب أو الشهر الحالي عشان الكارت يبقى مفهوم من أول نظرة.
+  // With no rows there is no month in the result, and the month card in the interface came out empty.
+  // We return the requested month or the current one so the card reads clearly at a glance.
   const monthIso = rows[0]?.month || month || currentMonth();
   return {
     month: monthLabel(monthIso),
@@ -112,16 +112,16 @@ export async function monthlyReport(userId, month = null) {
 }
 
 export function formatReport(report) {
-  if (!report.rows.length) return `مفيش مصاريف مؤكدة في ${report.month || 'الشهر ده'} لسه.`;
-  const lines = [`مصاريف ${report.month}:`, ''];
+  if (!report.rows.length) return `No confirmed expenses in ${report.month || 'this month'} yet.`;
+  const lines = [`Expenses for ${report.month}:`, ''];
   for (const row of report.rows) {
-    lines.push(`• ${row.category}: ${row.total} جنيه (${row.count})`);
+    lines.push(`• ${row.category}: ${row.total} EGP (${row.count})`);
   }
-  lines.push('', `الإجمالي: ${report.total} جنيه`);
+  lines.push('', `Total: ${report.total} EGP`);
   return lines.join('\n');
 }
 
-// الفئة بتتغير والمسودة لسه pending: بنستخدمها لما رفيق يسأل «ده مصروف إيه؟».
+// The category changes while the draft is still pending: used when Rafiq asks what kind of expense it is.
 export async function setCategory(userId, id, category) {
   const { rows } = await query(
     `UPDATE expenses SET category = $3
@@ -132,12 +132,12 @@ export async function setCategory(userId, id, category) {
   return rows[0] || null;
 }
 
-// أكثر الفئات اللي المستخدم بيسجل بيها، عشان رفيق يتعلم من التكرار ويرشحها.
+// The categories the user records most, so Rafiq can learn from repetition and suggest them.
 export async function topCategories(userId, limit = 5) {
   const { rows } = await query(
     `SELECT category, count(*)::int AS uses
        FROM expenses
-      WHERE user_id = $1 AND status = 'confirmed' AND category <> 'تاني'
+      WHERE user_id = $1 AND status = 'confirmed' AND category <> 'other'
       GROUP BY category
       ORDER BY uses DESC, category
       LIMIT $2`,
