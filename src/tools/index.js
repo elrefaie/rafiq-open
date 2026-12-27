@@ -131,7 +131,7 @@ const definitions = [
   {
     name: 'manage',
     description:
-      'يعرض ويعدّل ويلغي التذكيرات والملاحظات بتاعة المستخدم اللي بيكلمك هو بس. استخدمه لما يقول «وريني تذكيراتي وملاحظاتي» أو «عدّل التذكير ده» أو «امسح الملاحظة دي». الإلغاء والحذف بيبعتلهم زرار تأكيد قبل أي تنفيذ، فمتقولش إنها اتمسحت قبل ما يدوس.',
+      'Lists, edits and cancels the reminders and notes of the user talking to you only. Use it when they say "show me my reminders and notes", "edit this reminder" or "delete this note". Cancelling and deleting send a confirm button before anything runs, so do not say it was deleted before they tap it.',
     parameters: {
       type: 'object',
       properties: {
@@ -157,7 +157,7 @@ const definitions = [
   {
     name: 'remember_fact',
     description:
-      'يحفظ حقيقة ثابتة عن المستخدم (شغله، مواعيده، تفضيلاته، أسماء مهمة) عشان تفضل معاك في كل محادثة. استخدمه لما يقول «افتكر إن…» أو يقول حاجة عن نفسه تستاهل تتفتكر.',
+      'Stores a lasting fact about the user (their work, their schedule, their preferences, important names) so it stays with you in every conversation. Use it when they say "remember that ..." or say something about themselves worth remembering.',
     parameters: {
       type: 'object',
       properties: {
@@ -170,7 +170,7 @@ const definitions = [
   {
     name: 'my_tasks',
     description:
-      'التزامات صاحبك من الاجتماعات المسجلة: يعرض اللي لسه مفتوح (action=list) أو يقفل التزام خلص (action=done مع id). استخدمها لما يسأل «إيه اللي عليّا؟» أو «مهامي» أو «قفلت كذا».',
+      'Your owner commitments from recorded meetings: lists what is still open (action=list) or closes a finished commitment (action=done with an id). Use it when they ask "what is on me?", "my tasks" or "I finished that".',
     parameters: {
       type: 'object',
       properties: {
@@ -183,7 +183,7 @@ const definitions = [
   {
     name: 'web_search',
     description:
-      'بحث ويب حقيقي بيرجّع نتائج حديثة بلينكات ومقتطفات. استخدمه لأي سؤال عن حاجة حالية (أسعار، أخبار، شركات، وظائف، إصدارات) بدل التخمين.',
+      'A real web search returning fresh results with links and snippets. Use it for any question about something current (prices, news, companies, jobs, releases) instead of guessing.',
     parameters: {
       type: 'object',
       properties: {
@@ -196,7 +196,7 @@ const definitions = [
   {
     name: 'read_link',
     description:
-      'يقرا أي لينك (مقال، صفحة منتج، إعلان، شروط) وبيرجّع نص الصفحة عشان تلخصه أو تستخرج منه أرقام وشروط. استخدمه لما المستخدم يبعت رابط أو يقول "اقرا اللينك ده".',
+      'Reads any link (article, product page, listing, terms) and returns the page text so you can summarise it or pull numbers and conditions out of it. Use it when the user sends a link or says "read this link".',
     parameters: {
       type: 'object',
       properties: {
@@ -208,14 +208,14 @@ const definitions = [
   {
     name: 'web_request',
     description:
-      'طلب HTTP مباشر من سيرفر رفيق (GET أو POST بفورم) مع حفظ الكوكيز لكل موقع. استخدمه للبوابات المحمية اللي محتاجة تسجيل دخول: ابعت يوزر وباسورد على فورم الدخول، وبعدها افتح الصفحة الداخلية بنفس الجلسة. بيرجّع كود الحالة وعنوان الصفحة والعنوان النهائي بعد التحويلات، وكمان forms: الفورم وحقول الإدخال بأسمائها (باسورد من غير قيمة) عشان تبعت الـPOST صح. لو بعت form من غير method، الأداة تعتبرها تسجيل دخول: تقرا الفورم وتكمّل الـPOST على action الصفحة بنفس الجلسة (بالحقول المخفية والـchecksum) وترجّع action النهائي في chain. لو عايز تتحكم يدوي، ابعت submit_form:false.',
+      'A direct HTTP request from the Rafiq server (GET, or POST with a form) that keeps cookies per site. Use it for protected portals that need a sign-in: post a username and password to the sign-in form, then open the inner page on the same session. It returns the status code, the page title and the final URL after redirects, plus forms: the form and its input fields by name (a password with no value) so the POST is correct. If you send a form with no method, the tool treats it as a sign-in: it reads the form and follows the POST to the page action on the same session (with the hidden fields and checksum) and returns the final action in chain. For manual control, send submit_form:false.',
     parameters: {
       type: 'object',
       properties: {
         url: { type: 'string', description: 'the full http or https URL' },
         method: { type: 'string', description: 'GET (default) or POST' },
-        form: { type: 'object', description: 'حقول الفورم لما تكون POST، مثال {"username":"admin","password":"..."}' },
-        submit_form: { type: 'boolean', description: 'لو true: الأداة تقرا الفورم في الصفحة وتابع الـPOST على طول بنفس الجلسة (الحقول المخفية والـchecksum بتاعت الصفحة نفسها). استخدمها لتسجيل الدخول.' },
+        form: { type: 'object', description: 'the form fields for a POST, for example {"username":"admin","password":"..."}' },
+        submit_form: { type: 'boolean', description: 'if true: the tool reads the form on the page and follows the POST straight through on the same session (the hidden fields and the page own checksum). Use it for a sign-in.' },
       },
       required: ['url'],
     },
@@ -223,11 +223,11 @@ const definitions = [
   {
     name: 'who_is',
     description:
-      'معرفة الأشخاص — دي مصدرك الوحيد لأي كلام عن شخص. قبل أي رد فيه اسم شخص لازم تناديها الأول، وممنوع تقول «مش عارف» أو تجاوب من دماغك من غير ما تناديها. بترجّع مين فلان، علاقته بصاحبك، شخصيته، آخر تواصل، وإزاي تتعامل معاه. استخدمها في أي سؤال عن شخص («مين فلان؟»، «إيه حكايته؟»، «إزاي أكلمه؟»، «رن على فلان»). لو رجّعت أكتر من احتمال، اسأل «أنهي فلان؟» واذكر الاحتمالات — متختارش لوحدك. لو رجعت found:false قول إنك متعرفهوش ومتخترعش.',
+      'People knowledge - this is your only source for anything about a person. Before any reply that names someone you must call it first, and never say you do not know or answer from memory without calling it. It returns who someone is, how they relate to your owner, their personality, the last contact, and how to deal with them. Use it for any question about a person (who is X, what is their story, how do I reach them, call X). If it returns more than one match, ask which one and list the matches - do not pick one yourself. If it returns found:false, say you do not know them and do not invent anything.',
     parameters: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'اسم الشخص (كامل أو جزء) أو رقم تليفونه' },
+        name: { type: 'string', description: 'the person name (full or partial) or their phone number' },
       },
       required: ['name'],
     },
@@ -235,14 +235,14 @@ const definitions = [
   {
     name: 'vault_save',
     description:
-      'بيخزّن باسورد في خزنة رفيق المشفّرة. استخدمها لما صاحبك يكتب باسورد في الشات أو يقول «احفظ الباسورد». الباسورد بيتشفر ومش بيرجع في أي رد. رد على صاحبك بعدها بجملة واحدة: «اتخزن، مش هيتعرض تاني.»',
+      'Stores a password in the encrypted Rafiq vault. Use it when your owner types a password in the chat or says "save the password". The password is encrypted and never comes back in any reply. Then answer your owner in one line: "Saved, it will not be shown again."',
     parameters: {
       type: 'object',
       properties: {
-        site: { type: 'string', description: 'الموقع أو الدومين، مثال htsgroup.net' },
-        username: { type: 'string', description: 'اليوزر' },
-        password: { type: 'string', description: 'الباسورد نفسه' },
-        notes: { type: 'string', description: 'ملاحظات اختيارية' },
+        site: { type: 'string', description: 'the site or domain, for example example.com' },
+        username: { type: 'string', description: 'the username' },
+        password: { type: 'string', description: 'the password itself' },
+        notes: { type: 'string', description: 'optional notes' },
       },
       required: ['site', 'password'],
     },
@@ -250,94 +250,94 @@ const definitions = [
   {
     name: 'vault_list',
     description:
-      'بيعرض مدخلات الخزنة من غير باسوردات: الموقع واليوزر وآخر استخدام. استخدمها لما يسأل «إيه اللي محفوظ عندك؟».',
+      'Lists the vault entries without passwords: site, username and last use. Use it when they ask what you have saved.',
     parameters: { type: 'object', properties: {} },
   },
   {
     name: 'vault_fill',
     description:
-      'بيدخل على موقع محفوظ في الخزنة ويعبّي اليوزر والباسورد في فورم الدخول مباشرة، من غير ما الباسورد يظهر في أي رد. استخدمها بدل ما تطلب من صاحبك الباسورد.',
+      'Opens a site saved in the vault and fills the username and password into the sign-in form directly, without the password appearing in any reply. Use it instead of asking your owner for the password.',
     parameters: {
       type: 'object',
       properties: {
-        site: { type: 'string', description: 'الموقع المحفوظ، مثال htsgroup.net' },
-        url: { type: 'string', description: 'رابط صفحة الدخول لو مختلف عن https://<site>' },
-        extra: { type: 'object', description: 'حقول زيادة تتبعت مع الفورم (زي company)' },
+        site: { type: 'string', description: 'the saved site, for example example.com' },
+        url: { type: 'string', description: 'the sign-in page URL when it differs from https://<site>' },
+        extra: { type: 'object', description: 'extra fields sent with the form (such as company)' },
       },
       required: ['site'],
     },
   },
   {
     name: 'vault_usage',
-    description: 'سجل استخدامات الخزنة: الموقع، الوقت، نجح ولا فشل.',
+    description: 'The vault usage log: site, time, success or failure.',
     parameters: {
       type: 'object',
-      properties: { limit: { type: 'number', description: 'عدد الصفوف، افتراضي ٢٠' } },
+      properties: { limit: { type: 'number', description: 'how many rows, 20 by default' } },
     },
   },
   {
     name: 'settings',
     description:
-      'بيغيّر تفضيلات المستخدم: لغة التطبيق (ar/en) أو الثيم (light/dark). استخدمه لما يقول «خليها عربي» أو «عايز الوضع الليلي» أو «خلي الواجهة إنجليزي».',
+      'Changes the user preferences: the interface language (ar/en) or the theme (light/dark). Use it when they ask for Arabic, for dark mode, or for an English interface.',
     parameters: {
       type: 'object',
       properties: {
-        lang: { type: 'string', enum: ['ar', 'en'], description: 'لغة واجهة الموقع' },
-        theme: { type: 'string', enum: ['light', 'dark'], description: 'ثيم الموقع' },
+        lang: { type: 'string', enum: ['ar', 'en'], description: 'the site interface language' },
+        theme: { type: 'string', enum: ['light', 'dark'], description: 'the site theme' },
       },
     },
   },
   {
     name: 'log_expense',
     description:
-      'يسجّل مصروف المستخدم (مثال: "صرفت ٢٥٠ بنزين"). بيبعت زرار تأكيد قبل الحفظ، فمتحفظش حاجة نهائيًا من غير موافقته. لو المستخدم بعت صورة إيصال أو فاتورة أو سكرين تحويل (إنستاباي/فودافون كاش/محفظة): استخرج المبلغ والتاريخ واسم المحل/المستلم والفئة من الصورة واستخدم الأداة، وحط اسم المحل في note والتاريخ في spent_at. لو بعت فويس أو كلام بأرقام بالحروف ("واحد اتنين تلاتة" = 123، "مية وخمسين" = 150) حوّلها لأرقام الأول. لو الرسالة فيها كذا مصروف، نادي الأداة مرة لكل واحد. لو الفئة مش واضحة استخدم "تاني" — رفيق هيسأله بعدها «ده مصروف إيه؟". وللتقرير الشهري استخدم action=report.',
+      'Records the user expense (for example "spent 250 on fuel"). It sends a confirm button before saving, so nothing is saved without their approval. If the user sends a photo of a receipt, an invoice or a transfer screenshot: pull the amount, the date, the shop or payee and the category out of the image and use the tool, putting the shop name in note and the date in spent_at. If they send a voice note or words instead of digits ("one two three" = 123, "a hundred and fifty" = 150), convert them to numbers first. If the message holds several expenses, call the tool once for each. If the category is unclear use "other" - Rafiq asks what kind of expense it is afterwards. For the monthly report use action=report.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['log', 'report'], description: 'log للتسجيل، report للتقرير الشهري' },
-        amount: { type: 'number', description: 'المبلغ بالجنيه، مثال 250' },
+        action: { type: 'string', enum: ['log', 'report'], description: 'log to record, report for the monthly report' },
+        amount: { type: 'number', description: 'the amount, for example 250' },
         category: {
           type: 'string',
-          description: 'الفئة: بنزين، مواصلات، أكل، فواتير، صيانة، تسوق، صحة، تعليم، ترفيه، شغل، تحويلات، تاني',
+          description: 'the category: fuel, transport, food, bills, maintenance, shopping, health, education, entertainment, work, transfers, other',
         },
-        note: { type: 'string', description: 'تفصيلة صغيرة، مثال: بنزين العربية' },
-        month: { type: 'string', description: 'للتقرير: الشهر بصيغة YYYY-MM، ولو مش موجود يبقى الشهر الحالي' },
-        spent_at: { type: 'string', description: 'تاريخ المصروف YYYY-MM-DD لو معروف (مثلًا من صورة إيصال)، وإلا سيبه فاضي' },
+        note: { type: 'string', description: 'a small detail, for example: car fuel' },
+        month: { type: 'string', description: 'for the report: the month as YYYY-MM, and the current month when it is missing' },
+        spent_at: { type: 'string', description: 'the expense date as YYYY-MM-DD when known (from a receipt photo, for example), otherwise leave it empty' },
       },
     },
   },
   {
     name: 'set_reminder',
     description:
-      'يسجّل تذكير ويبعتله رسالة على تليجرام في الوقت المحدد. استخدمه لأي طلب فيه "فكرني" أو موعد.',
+      'Records a reminder and sends a message on Telegram at the set time. Use it for any request with "remind me" or an appointment.',
     parameters: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: 'نص التذكير زي ما هيتبعت، مثال: اتصل بمحمد سامي' },
+        text: { type: 'string', description: 'the reminder text as it will be sent, for example: call Sam' },
         when: {
           type: 'string',
           description:
-            'الوقت بالعامية أو ISO، مثال: "بعد 10 دقايق"، "بكرة الساعة 9 الصبح"، "2026-12-17T09:00"',
+            'the time in natural language or ISO, for example: "in 10 minutes", "tomorrow at 9am", "2026-12-17T09:00"',
         },
         minutes_from_now: {
           type: 'integer',
-          description: 'بديل للوقت: عدد الدقايق من دلوقتي (استخدمه لو الوقت نسبي وواضح).',
+          description: 'an alternative to the time: minutes from now (use it when the time is relative and clear).',
         },
       },
       required: ['text'],
     },
   },
   {
-    name: 'automations', description: 'يظبط أوتوميشن متكرر: رسالة بتتبعت لوحدها كل يوم أو كل أسبوع في وقت محدد بتوقيت المستخدم. استخدمه لما يقول «كل يوم الصبح ابعتلي كذا» أو «كل جمعة فكرني بكذا».', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'create_prompt', 'list', 'delete'], description: 'create إنشاء، list عرض، delete حذف' }, title: { type: 'string', description: 'اسم قصير للأوتوميشن' }, message: { type: 'string', description: 'النص اللي هيتبعت في الميعاد' }, every: { type: 'string', enum: ['daily', 'weekly'], description: 'كل يوم ولا كل أسبوع' }, at_time: { type: 'string', description: 'الوقت بنظام ٢٤ ساعة زي 08:00 أو 20:30' }, weekday: { type: 'integer', description: 'يوم الأسبوع لو weekly: 0=الأحد و6=السبت' }, trigger: { type: 'string', enum: ['time', 'expense'], description: 'time للميعاد، expense لما يسجل مصروف' }, keyword: { type: 'string', description: 'الكلمة اللي تشغّل الأوتوميشن لما المستخدم يكتبها في رسالته' }, id: { type: 'integer', description: 'رقم الأوتوميشن للحذف' } }, required: ['action'] }, }, { name: 'notes',
-    description: 'يحفظ ملاحظة جديدة أو يبحث في الملاحظات القديمة.',
+    name: 'automations', description: 'Sets up a recurring automation: a message sent by itself every day or every week at a fixed time in the user timezone. Use it when they say "every morning send me this" or "every Friday remind me of that".', parameters: { type: 'object', properties: { action: { type: 'string', enum: ['create', 'create_prompt', 'list', 'delete'], description: 'create to set one up, list to show, delete to remove' }, title: { type: 'string', description: 'a short name for the automation' }, message: { type: 'string', description: 'the text sent at the set time' }, every: { type: 'string', enum: ['daily', 'weekly'], description: 'every day or every week' }, at_time: { type: 'string', description: 'the time in 24-hour form, such as 08:00 or 20:30' }, weekday: { type: 'integer', description: 'the weekday when weekly: 0=Sunday and 6=Saturday' }, trigger: { type: 'string', enum: ['time', 'expense'], description: 'time for the schedule, expense when an expense is recorded' }, keyword: { type: 'string', description: 'the word that fires the automation when the user writes it in a message' }, id: { type: 'integer', description: 'the automation id to delete' } }, required: ['action'] }, }, { name: 'notes',
+    description: 'Saves a new note or searches the older notes.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['save', 'search'], description: 'save للحفظ، search للبحث' },
-        title: { type: 'string', description: 'عنوان قصير للملاحظة (للحفظ)' },
-        body: { type: 'string', description: 'نص الملاحظة (للحفظ)' },
-        tags: { type: 'array', items: { type: 'string' }, description: 'كلمات مفتاحية للبحث بعدين' },
-        query: { type: 'string', description: 'كلمة أو جملة البحث (للبحث)' },
+        action: { type: 'string', enum: ['save', 'search'], description: 'save to store, search to look' },
+        title: { type: 'string', description: 'a short note title (for save)' },
+        body: { type: 'string', description: 'the note body (for save)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'keywords to search by later' },
+        query: { type: 'string', description: 'the search word or phrase (for search)' },
       },
       required: ['action'],
     },
@@ -345,25 +345,25 @@ const definitions = [
   {
     name: 'monjaz',
     description:
-      'مُنجَز: تاسكات شغل HTS (OCC، DTB، الأرشيف، كاردات يقين، سوهاج، سيرفر الداتابيز) ونقاط كل تاسك ونسبة إنجازه. استخدمه لما يقول «خلصنا كذا وناقص كذا» أو يسأل «وصلنا فين في تاسك كذا». النسبة بتتحسب لوحدها من النقط.',
+      'Done: the work tasks the owner tracks, the checkpoints of each task and how far it has got. Use it when they say "we finished this and that is left" or ask "where are we on that task". The percentage is worked out from the checkpoints.',
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'update'], description: 'list يعرض الحالة والنسب، update يحدّث نقاط تاسك' },
-        task: { type: 'string', description: 'اسم التاسك أو مشروعه زي OCC أو DTB أو الأرشيف' },
+        action: { type: 'string', enum: ['list', 'update'], description: 'list shows the state and the percentages, update changes a task checkpoints' },
+        task: { type: 'string', description: 'the task or project name, for example website or archive' },
         items: {
           type: 'array',
-          description: 'النقط اللي اتغيرت. done=true خلصت، done=false لسه ناقصة.',
+          description: 'the checkpoints that changed. done=true is finished, done=false is still missing.',
           items: {
             type: 'object',
             properties: {
-              title: { type: 'string', description: 'نص النقطة زي ما المستخدم قالها' },
-              done: { type: 'boolean', description: 'خلصت ولا لسه' },
+              title: { type: 'string', description: 'the checkpoint text as the user said it' },
+              done: { type: 'boolean', description: 'finished or not' },
             },
             required: ['title', 'done'],
           },
         },
-        add: { type: 'boolean', description: 'لو false متضيفش نقطة مش موجودة، بلّغ إنها مش لاقية. الافتراضي يضيفها.' },
+        add: { type: 'boolean', description: 'when false, do not add a checkpoint that does not exist and say it was not found. The default adds it.' },
       },
       required: ['action'],
     },
@@ -371,46 +371,46 @@ const definitions = [
   {
     name: 'make_video',
     description:
-      'يعمل فيديو قصير من وصف ويرجّعه في الشات نفسه. provider=fablun: مشهد حقيقي من الوصف، ٥ ثواني، 480p (أو صورة كأول فريم). provider=json2video: بيركّب فيديو من النص كعناوين، من ٣ لـ ٦٠ ثانية، full-hd، بس مش توليد مشاهد. provider=siliconflow: مشهد من وصف، ٥ لـ ١٥ ثانية، 768p، بس استخدام شخصي فقط: شروطهم بتمنع الاستخدام التجاري، فمتقترحوش لفيديو هينشر على قناة أو يتكسب منه. استخدمه لما يطلب فيديو أو مشهد متحرك.',
+      'Makes a short video from a description and returns it in the chat. provider=fablun: a realistic scene from the description, 5 seconds, 480p (or an image as the first frame). provider=json2video: builds a video from text as captions, 3 to 60 seconds, full-hd, but it does not generate scenes. provider=siliconflow: a scene from a description, 5 to 15 seconds, 768p, but personal use only: their terms forbid commercial use, so do not suggest it for a video that will be published on a channel or monetised. Use it when they ask for a video or a moving scene.',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['make', 'status'],
-          description: 'make يعمل فيديو جديد، status يتابع مهمة قديمة بـ id',
+          description: 'make starts a new video, status follows an older job by id',
         },
         prompt: {
           type: 'string',
-          description: 'وصف المشهد (الإنجليزي بيدي نتيجة أحسن في فابلن)، أو النص اللي يظهر في الفيديو.',
+          description: 'the scene description (English gives a better result on Fablun), or the text shown in the video.',
         },
         provider: {
           type: 'string',
           enum: ['fablun', 'json2video', 'siliconflow'],
-          description: 'فاضي = فابلن لو متظبط، وبعده JSON2Video وبعده سيليكون فلو.',
+          description: 'empty means Fablun when it is configured, then JSON2Video, then SiliconFlow.',
         },
         seconds: {
           type: 'integer',
-          description: 'المدة بالثواني. فابلن: ٥ أو ١٠ أو ١٢. سيليكون فلو: ٥ لـ ١٥. JSON2Video: لحد ٦٠.',
+          description: 'the duration in seconds. Fablun: 5, 10 or 12. SiliconFlow: 5 to 15. JSON2Video: up to 60.',
         },
         image_url: {
           type: 'string',
-          description: 'لينك صورة عامة تبدأ بيها الفيديو (فابلن وسيليكون فلو).',
+          description: 'a public image link to start the video from (Fablun and SiliconFlow).',
         },
-        id: { type: 'string', description: 'رقم المهمة لمتابعة الرندر (مع action=status).' },
+        id: { type: 'string', description: 'the job id to follow the render (with action=status).' },
       },
       required: [],
     },
   },
   {
     name: 'run_code',
-    description: `يشغّل كود في بيئة معزولة برّه السيرفر ويرجّع اللي طلعه. استخدمه لما تحتاج تتأكد إن الكود بيشتغل فعلاً بدل التخمين. اللغات: ${supportedLanguages().join('، ')}. مفيش نت جوه البيئة، ومفيش ملفات بتفضل بعد التشغيل.`,
+    description: `Runs code in an isolated environment outside the server and returns what it printed. Use it when you need to confirm the code really runs instead of guessing. Languages: ${supportedLanguages().join(', ')}. There is no network inside the environment, and no files survive the run.`,
     parameters: {
       type: 'object',
       properties: {
-        language: { type: 'string', description: 'python، javascript، typescript، java، c، cpp، go، ruby، php، bash' },
-        code: { type: 'string', description: 'الكود كامل، من غير أي شرح حواليه' },
-        stdin: { type: 'string', description: 'مدخلات البرنامج لو محتاج' },
+        language: { type: 'string', description: 'python, javascript, typescript, java, c, cpp, go, ruby, php, bash' },
+        code: { type: 'string', description: 'the complete code, with no commentary around it' },
+        stdin: { type: 'string', description: 'the program input when it needs one' },
       },
       required: ['language', 'code'],
     },
@@ -418,7 +418,7 @@ const definitions = [
   {
     name: 'repo',
     description:
-      'يشتغل على مستودع جيت هاب واحد: list وread لقراءة الملفات، branch يعمل فرع جديد من الأساسي، write يكتب ملف على الفرع، pr يفتح pull request، status وlogs لمتابعة التستات. ممنوع الكتابة على الفرع الأساسي — كل شغل على فرع rafiq/ وبعدها PR صاحب المستودع هو اللي بيدمجه.',
+      'Works on one GitHub repository: list and read to read files, branch to create a new branch from the base, write to write a file on the branch, pr to open a pull request, status and logs to follow the tests. Writing to the base branch is forbidden - all work goes on a rafiq/ branch and then a PR, which the repository owner merges.',
     parameters: {
       type: 'object',
       properties: {
@@ -426,42 +426,42 @@ const definitions = [
           type: 'string',
           enum: ['list', 'read', 'branch', 'write', 'pr', 'status', 'logs'],
         },
-        path: { type: 'string', description: 'مسار الملف أو المجلد جوه المستودع' },
-        ref: { type: 'string', description: 'فرع أو كوميت للقراءة منه' },
-        branch: { type: 'string', description: 'اسم فرع الشغل، لازم يبدأ بـ rafiq/' },
-        from: { type: 'string', description: 'الفرع اللي نبدأ منه (افتراضي الأساسي)' },
-        content: { type: 'string', description: 'محتوى الملف كامل (write)' },
-        message: { type: 'string', description: 'رسالة الكوميت' },
-        title: { type: 'string', description: 'عنوان الـPR' },
-        body: { type: 'string', description: 'وصف الـPR' },
-        run_id: { type: 'integer', description: 'رقم التشغيل (logs)' },
+        path: { type: 'string', description: 'the file or folder path inside the repository' },
+        ref: { type: 'string', description: 'a branch or commit to read from' },
+        branch: { type: 'string', description: 'the work branch name, which must start with rafiq/' },
+        from: { type: 'string', description: 'the branch to start from (the base by default)' },
+        content: { type: 'string', description: 'the full file content (write)' },
+        message: { type: 'string', description: 'the commit message' },
+        title: { type: 'string', description: 'the PR title' },
+        body: { type: 'string', description: 'the PR body' },
+        run_id: { type: 'integer', description: 'the run id (logs)' },
       },
       required: ['action'],
     },
   },
   {
     name: 'my_changes',
-    description: 'سجل التغييرات الحقيقية اللي رفيق عملها في نفسه: آخر التحسينات اللي اتدمجت واتنشرت بتواريخها. استخدمها لما حد يسأل «طورت نفسك في إيه؟».',
+    description: 'The log of the real changes Rafiq made to itself: the latest improvements merged and deployed, with their dates. Use it when someone asks what it has improved about itself.',
     parameters: {
       type: 'object',
-      properties: { limit: { type: 'integer', description: 'عدد التغييرات (١ لـ١٢، افتراضي ٦)' } },
+      properties: { limit: { type: 'integer', description: 'how many changes (1 to 12, 6 by default)' } },
     },
   },
   {
     name: 'daily_summary',
-    description: 'يعمل ملخص لليوم: المحادثة والملاحظات والتذكيرات اللي حصلت النهاردة.',
+    description: 'Builds a summary of the day: the conversation, notes and reminders that happened today.',
     parameters: { type: 'object', properties: {} },
   },
 ];
 
-// أدوات بتصرف من رصيد مدفوع أو ليها مخاطرة أكبر: للمالك بس.
-// أي عضو تاني (زي مسؤول المصنع) بيشوف الأدوات التانية وبس، ولو حاول ينده
-// الأداة دي بالاسم بياخد رفض.
+// Tools that spend a paid balance or carry more risk: owner only.
+// Any other member sees the other tools only, and if they try to call
+// one of these by name they get a refusal.
 const OWNER_ONLY = new Set(['monjaz', 'make_image', 'web_search', 'make_video', 'run_code', 'repo', 'members', 'self_edit', 'my_changes', 'web_request', 'vault_save', 'vault_list', 'vault_fill', 'vault_usage', 'who_is']);
 
 export const toolDefinitions = definitions;
 
-// أداة مش متظبطة (مفيش مفتاح) متتعرضش على الموديل أصلاً بدل ما يفشل لما يستخدمها.
+// A tool that is not configured (no key) is not offered to the model at all, instead of failing when it is used.
 const NEEDS_SETUP = {
   make_video: () => configuredProviders().length > 0,
   repo: () => githubReady(),
@@ -481,16 +481,16 @@ export function canUseTool(name, user) {
   return user?.role === 'owner' || !OWNER_ONLY.has(name);
 }
 
-// كل أداة بتصرف من مورد معيّن، وكل مورد له حصة يومية لكل مستخدم.
+// Every tool spends from a particular provider, and every provider has a daily quota per user.
 const TOOL_QUOTA = {
   web_search: 'searches',
   make_image: 'images',
   make_video: 'videos',
 };
 
-export async function runTool(name, args, ctx) { const guard = await import('../automation-context.js'); if (guard.isAutomation() && !guard.automationToolAllowed(name, args)) return { ok: false, error: 'التشغيل المجدول بيقرا بس: الأداة دي مش مسموحة جوه أوتوميشن.' };
+export async function runTool(name, args, ctx) { const guard = await import('../automation-context.js'); if (guard.isAutomation() && !guard.automationToolAllowed(name, args)) return { ok: false, error: 'A scheduled run is read only: that tool is not allowed inside an automation.' };
   if (!canUseTool(name, ctx)) {
-    return { ok: false, error: 'الأداة دي مش متاحة لحسابك.' };
+    return { ok: false, error: 'That tool is not available on your account.' };
   }
   const quotaKind = TOOL_QUOTA[name];
   if (quotaKind) {
@@ -532,14 +532,14 @@ export async function runTool(name, args, ctx) { const guard = await import('../
           if (!merged.ok) return merged;
           return {
             ...merged,
-            text: `التستات نجحت (${merged.tests} تست في ${Math.round((merged.ms || 0) / 1000)} ثانية) ودمجت PR #${merged.pr_number}. هستنى النشر وأتأكد من /health.`,
+            text: `The tests passed (${merged.tests} tests in ${Math.round((merged.ms || 0) / 1000)} seconds) and I merged PR #${merged.pr_number}. I will wait for the deploy and check /health.`,
           };
         }
         const result = await proposeChange({ user: ctx, summary: args?.summary, files: args?.files });
         if (!result.ok) return result;
         return {
           ...result,
-          text: `جهزت التعديل على فرع ${result.branch} وفتحت PR #${result.pr_number}${result.pr_url ? `: ${result.pr_url}` : ''}\nالملفات: ${result.files.join(', ')}\nمحتاج موافقة المالك في جيت هاب، وبعد الدمج هتأكد إن الخدمة رجعت سليمة.`,
+          text: `I prepared the edit on branch ${result.branch} and opened PR #${result.pr_number}${result.pr_url ? `: ${result.pr_url}` : ''}\nFiles: ${result.files.join(', ')}\nIt needs the owner approval on GitHub, and after the merge I will confirm the service came back healthy.`,
         };
       }
       case 'read_link':
@@ -558,19 +558,19 @@ export async function runTool(name, args, ctx) { const guard = await import('../
         const action = String(args?.action || 'remember').toLowerCase();
         if (action === 'list') {
           const rows = await listFacts(ctx.id);
-          return { ok: true, count: rows.length, text: rows.length ? rows.map((r) => `- ${r.fact}`).join('\n') : 'مفيش حقائق محفوظة لسه.' };
+          return { ok: true, count: rows.length, text: rows.length ? rows.map((r) => `- ${r.fact}`).join('\n') : 'No facts stored yet.' };
         }
         if (action === 'forget') {
           const removed = await forgetFact(ctx.id, args?.fact);
           return removed
-            ? { ok: true, removed, text: 'شلتها من ذاكرتي.' }
-            : { ok: false, error: 'مش لاقي الحقيقة دي عندي.' };
+            ? { ok: true, removed, text: 'Removed it from my memory.' }
+            : { ok: false, error: 'I do not have that fact.' };
         }
         const saved = await rememberFact(ctx.id, args?.fact);
         if (!saved.ok) return saved;
         return {
           ...saved,
-          text: saved.updated ? `حدّثت الحقيقة: ${saved.fact}` : `حفظتها: ${saved.fact}`,
+          text: saved.updated ? `Updated the fact: ${saved.fact}` : `Saved it: ${saved.fact}`,
         };
       }
       case 'my_tasks': {
@@ -579,17 +579,17 @@ export async function runTool(name, args, ctx) { const guard = await import('../
         if (action === 'done') {
           const ok = await completeTask(ctx.id, args?.id);
           return ok
-            ? { ok: true, text: `قفلت الالتزام #${args?.id}.` }
-            : { ok: false, error: 'مفيش التزام مفتوح بالرقم ده.' };
+            ? { ok: true, text: `Closed commitment #${args?.id}.` }
+            : { ok: false, error: 'No open commitment with that id.' };
         }
         const rows = await listOpenTasks(ctx.id);
-        if (!rows.length) return { ok: true, count: 0, text: 'مفيش التزامات مفتوحة عليك من الاجتماعات دلوقتي.' };
+        if (!rows.length) return { ok: true, count: 0, text: 'You have no open commitments from meetings right now.' };
         return {
           ok: true,
           count: rows.length,
           tasks: rows,
           text: rows
-            .map((r) => `#${r.id} ${r.text}${r.due_text ? ` (الموعد: ${r.due_text})` : ''}${r.meeting_title ? ` — من «${r.meeting_title}»` : ''}`)
+            .map((r) => `#${r.id} ${r.text}${r.due_text ? ` (due: ${r.due_text})` : ''}${r.meeting_title ? ` - from "${r.meeting_title}"` : ''}`)
             .join('\n'),
         };
       }
@@ -599,19 +599,19 @@ export async function runTool(name, args, ctx) { const guard = await import('../
         return { ...found, text: formatSearch(found) };
       }
       default:
-        return { ok: false, error: `أداة غير معروفة: ${name}` };
+        return { ok: false, error: `Unknown tool: ${name}` };
     }
   } catch (err) {
     logger.error('tool execution failed', err, { source: 'tools.runTool', tool: name });
-    return { ok: false, error: 'حصل خطأ داخلي في تنفيذ الأداة.' };
+    return { ok: false, error: 'An internal error happened while running the tool.' };
   }
 }
-// الأوتوميشن: المستخدم بيقول «كل يوم ٨ الصبح ابعتلي كذا» ورفيق بيسجله وينفذه في ميعاده.
+// Automation: the user says "every day at 8 send me this" and Rafiq records it and runs it on time.
 async function automationsTool(args = {}, ctx) {
     const { createAutomation, listAutomations, deleteAutomation, describeAutomation } = await import('../automations.js');
     const action = String(args.action || '').toLowerCase();
-    if (action === 'create_prompt') { const made = await (await import('../automations.js')).createPromptAutomation(ctx.id, { title: args.title, prompt: args.message, every: args.every, atTime: args.at_time, weekday: args.weekday }); return made.ok ? { ok: true, message: `تمام، ظبطت ${made.summary}` } : { ok: false, error: made.error }; } if (action === 'create') {
-          if (String(args.trigger || '').toLowerCase() === 'expense') { const ex = await (await import('../automation-expense.js')).createExpenseAutomation(ctx.id, { title: args.title, message: args.message }); if (!ex.ok) return { ok: false, error: ex.error }; return { ok: true, message: `تمام، ظبطت ${ex.summary}`, automation: ex.automation }; }  if (String(args.keyword || '').trim()) { const kw = await (await import('../automation-keyword.js')).createKeywordAutomation(ctx.id, { title: args.title, message: args.message, keyword: args.keyword }); if (!kw.ok) return { ok: false, error: kw.error }; return { ok: true, message: `تمام، ظبطت ${kw.summary}`, automation: kw.automation }; }  const result = await createAutomation(ctx.id, {
+    if (action === 'create_prompt') { const made = await (await import('../automations.js')).createPromptAutomation(ctx.id, { title: args.title, prompt: args.message, every: args.every, atTime: args.at_time, weekday: args.weekday }); return made.ok ? { ok: true, message: `Done, I set up ${made.summary}` } : { ok: false, error: made.error }; } if (action === 'create') {
+          if (String(args.trigger || '').toLowerCase() === 'expense') { const ex = await (await import('../automation-expense.js')).createExpenseAutomation(ctx.id, { title: args.title, message: args.message }); if (!ex.ok) return { ok: false, error: ex.error }; return { ok: true, message: `Done, I set up ${ex.summary}`, automation: ex.automation }; }  if (String(args.keyword || '').trim()) { const kw = await (await import('../automation-keyword.js')).createKeywordAutomation(ctx.id, { title: args.title, message: args.message, keyword: args.keyword }); if (!kw.ok) return { ok: false, error: kw.error }; return { ok: true, message: `Done, I set up ${kw.summary}`, automation: kw.automation }; }  const result = await createAutomation(ctx.id, {
                   title: args.title,
                   message: args.message,
                   every: args.every,
@@ -619,17 +619,16 @@ async function automationsTool(args = {}, ctx) {
                   weekday: args.weekday,
           });
           if (!result.ok) return { ok: false, error: result.error };
-          return { ok: true, message: `تمام، ظبطت ${result.summary}`, automation: result.automation };
+          return { ok: true, message: `Done, I set up ${result.summary}`, automation: result.automation };
     }
     if (action === 'list') {
           const rows = await listAutomations(ctx.id);
-          if (!rows.length) return { ok: true, message: 'مفيش أوتوميشن متسجل لسه.' };
+          if (!rows.length) return { ok: true, message: 'No automation is set up yet.' };
           return { ok: true, message: rows.map((row) => `#${row.id} ${describeAutomation(row)}`).join('\n'), automations: rows };
     }
     if (action === 'delete') {
       const removed = await deleteAutomation(ctx.id, args.id);
-          return removed ? { ok: true, message: 'اتشال.' } : { ok: false, error: 'مفيش أوتوميشن بالرقم ده.' };
+          return removed ? { ok: true, message: 'Removed.' } : { ok: false, error: 'No automation with that id.' };
     }
-    return { ok: false, error: 'action لازم يكون create أو list أو delete.' };
+    return { ok: false, error: 'action must be create, list or delete.' };
 }
-
