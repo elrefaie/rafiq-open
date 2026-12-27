@@ -1,6 +1,6 @@
-// أبسط طبقة للتعامل مع Telegram Bot API: نداء، تقسيم رسائل، إرسال نص، تنزيل ملف.
-// منفصلة عن telegram.js عشان أي حاجة تانية (زي أداة الفيديو) تستخدمها من غير
-// ما تعمل دورة في الاستيراد مع منطق معالجة التحديثات.
+// The thinnest layer over the Telegram Bot API: one call, message splitting, sending text, downloading a file.
+// Kept separate from telegram.js so anything else (like the video tool) can use it without
+// creating an import cycle with the update-handling logic.
 import { config } from './config.js';
 import { formatForRtl } from './rtl.js';
 import { telegramPlainLinks } from './telegram-links.js';
@@ -9,15 +9,15 @@ const telegramText = text => formatForRtl(telegramPlainLinks(text));
 
 const MAX_LEN = 3800;
 
-// حاجز النص الفاضي: تليجرام بيرفض أي رسالة نصها فاضي أو مسافات (400)، والرد
-// الفاضي للمستخدم بيبان كأن البوت اتكسر. كل مسارات الإرسال النصي بتعدّي من هنا،
-// فالحاجز في مكان واحد بدل ما يتكرر في كل نداء.
+// The empty-text guard: Telegram rejects any message whose text is empty or whitespace (400), and an
+// empty reply to the user looks like the bot is broken. Every text send path goes through here,
+// so the guard lives in one place instead of being repeated in every call.
 function nonEmptyText(text) {
   return telegramText(text).trim();
 }
 
-// الأخطاء اللي بتستاهل محاولة تانية: الشبكة قطعت (fetch failed / timeout) أو
-// تليجرام رد 5xx أو 429. الخطأ 400 معناه الطلب نفسه غلط، فمفيش فايدة من الإعادة.
+// Errors worth retrying: the network dropped (fetch failed / timeout), or
+// Telegram returned 5xx or 429. A 400 means the request itself is wrong, so retrying is pointless.
 function retryableTelegramError(err) {
   const message = String(err?.message || '');
   const status = Number((message.match(/\b(\d{3})\b/) || [])[1]);
@@ -27,7 +27,7 @@ function retryableTelegramError(err) {
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-// إعادة واحدة بس: رسالة مكررة أهون من رد ضايع، لكن مش هنكرر أكتر من كده.
+// One retry only: a duplicate message is better than a lost reply, but no more than that.
 export async function callTelegram(method, payload = {}) {
   const url = `${config.telegram.apiBase}/bot${config.telegram.token}/${method}`;
   let lastError = null;
@@ -76,7 +76,7 @@ export function splitMessage(text, max = MAX_LEN) {
 }
 
 export async function sendText(chatId, text) {
-  // كل رد خارج لتيليجرام بيعدّي من هنا، فده المكان الوحيد اللي محتاج نظبط فيه الاتجاه.
+  // Every reply going out to Telegram passes through here, so this is the only place the direction needs setting.
   const chunks = splitMessage(nonEmptyText(text));
   for (const chunk of chunks) {
     if (!chunk) continue;
@@ -88,8 +88,8 @@ export async function sendText(chatId, text) {
   }
 }
 
-// رسالة بأزرار (inline keyboard). التأكيد بيرجع كـcallback_query على نفس الرسالة.
-// لو النص فاضي مفيش نداء خالص: تليجرام بيرفضه، والأزرار من غيره مش مفيدة.
+// A message with buttons (inline keyboard). The confirmation comes back as a callback_query on the same message.
+// If the text is empty there is no call at all: Telegram rejects it, and buttons on their own are useless.
 export async function sendButtons(chatId, text, rows) {
   const value = nonEmptyText(text);
   if (!value) return null;
@@ -101,14 +101,14 @@ export async function sendButtons(chatId, text, rows) {
   });
 }
 
-// صورة برابط: تليجرام بيجيب الصورة بنفسه، فمفيش بايتات بتتحمل عندنا.
+// An image by URL: Telegram fetches the image itself, so no bytes are downloaded here.
 export async function sendPhoto(chatId, photoUrl, caption = '') {
   const payload = { chat_id: chatId, photo: photoUrl };
   if (caption) payload.caption = telegramText(caption).slice(0, 900);
   await callTelegram('sendPhoto', payload);
 }
 
-// رفع ملف لتيليجرام (فويس نوت أو صوت) لازم multipart، مش JSON زي باقي النداءات.
+// Uploading a file to Telegram (voice note or audio) needs multipart, not JSON like the other calls.
 export async function callTelegramFile(method, fields, file) {
   const url = `${config.telegram.apiBase}/bot${config.telegram.token}/${method}`;
   const form = new FormData();
@@ -128,7 +128,7 @@ export async function callTelegramFile(method, fields, file) {
   return data.result;
 }
 
-// فويس نوت (دائرة الصوت في تليجرام) — لازم OGG/Opus.
+// A voice note (the round audio in Telegram) - needs OGG/Opus.
 export async function sendVoice(chatId, oggBuffer, { duration = 0 } = {}) {
   const fields = { chat_id: chatId };
   if (duration) fields.duration = duration;
@@ -140,7 +140,7 @@ export async function sendVoice(chatId, oggBuffer, { duration = 0 } = {}) {
   });
 }
 
-// ملف مستند (زي النسخة الاحتياطية) — multipart برضه.
+// A document file (like the backup) - multipart as well.
 export async function sendDocument(chatId, buffer, filename, mime = 'application/gzip') {
   return callTelegramFile('sendDocument', { chat_id: chatId }, {
     field: 'document',
@@ -150,7 +150,7 @@ export async function sendDocument(chatId, buffer, filename, mime = 'application
   });
 }
 
-// مسار احتياطي: ملف صوت عادي بدل الفويس نوت.
+// Fallback path: a normal audio file instead of a voice note.
 export async function sendAudio(chatId, wavBuffer, { duration = 0 } = {}) {
   const fields = { chat_id: chatId };
   if (duration) fields.duration = duration;
@@ -166,7 +166,7 @@ export async function answerCallback(callbackId, text = '') {
   await callTelegram('answerCallbackQuery', { callback_query_id: callbackId, text }).catch(() => {});
 }
 
-// تعديل رسالة موجودة: نفس الحاجز، لأن تليجرام بيرفض تعديل بنص فاضي.
+// Editing an existing message: the same guard, because Telegram rejects an edit with empty text.
 export async function editMessageText(chatId, messageId, text) {
   const value = nonEmptyText(text);
   if (!value) return null;
@@ -178,7 +178,7 @@ export async function editMessageText(chatId, messageId, text) {
   }).catch(() => {});
 }
 
-// ملف تليجرام بيتمشي على خطوتين: getFile بيجيب المسار، وبعدها بننزّل البايتات.
+// A Telegram file takes two steps: getFile returns the path, then the bytes are downloaded.
 export async function getFile(fileId) {
   return callTelegram('getFile', { file_id: fileId });
 }
