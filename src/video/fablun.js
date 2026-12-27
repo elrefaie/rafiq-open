@@ -1,6 +1,7 @@
-// فابلن (Fablun H3 Pro): توليد مشهد فيديو من وصف مكتوب.
-// واجهة متوافقة مع Ark: بنعمل task، وبنسأل عليه لحد ما يخلص.
-// كل الرصيد مجاني في الأول (دولار ≈ ٨ مقاطع ٥ ثواني)، ومفيش أي ترقية تلقائية.
+// Fablun (H3 Pro): a video scene generated from a written description.
+// An Ark-compatible API: a task is created and polled until it finishes.
+// The whole credit is free at first (one dollar, about eight 5-second clips), and there is no
+// automatic upgrade.
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { logger } from '../logger.js';
@@ -33,7 +34,7 @@ async function call(path, init = {}) {
   }
   if (!res.ok) {
     const message = data?.error?.message || data?.message || raw.slice(0, 300);
-    throw new Error(`فابلن ${res.status}: ${message}`);
+    throw new Error(`Fablun ${res.status}: ${message}`);
   }
   return data;
 }
@@ -58,7 +59,7 @@ export async function make({ prompt, seconds = 5, imageUrl = null }) {
   });
 
   const id = task.id;
-  if (!id) throw new Error(`فابلن مالوش id في الرد: ${JSON.stringify(task).slice(0, 200)}`);
+  if (!id) throw new Error(`Fablun returned no id: ${JSON.stringify(task).slice(0, 200)}`);
 
   const deadline = Date.now() + config.video.waitSeconds * 1000;
   while (Date.now() < deadline) {
@@ -68,21 +69,21 @@ export async function make({ prompt, seconds = 5, imageUrl = null }) {
     });
     if (job.status === DONE) {
       const url = job.content?.video_url || job.video_url || null;
-      if (!url) throw new Error('فابلن خلّص من غير لينك فيديو');
+      if (!url) throw new Error('Fablun finished without a video link');
       return { provider: 'fablun', url, seconds: duration, resolution: '480p', task_id: id };
     }
     if (FAILED.has(job.status)) {
-      throw new Error(`فابلن ${job.status}: ${job.error?.message || 'من غير تفاصيل'}`);
+      throw new Error(`Fablun ${job.status}: ${job.error?.message || 'no details'}`);
     }
   }
 
   logger.warn('fablun task still rendering', { source: 'video.fablun', task_id: id });
   throw new Error(
-    `فابلن لسه بيرندر المشهد (رقم المهمة ${id}). قولي "النتيجة" بعد دقيقة وأنا أشوفها.`,
+    `Fablun is still rendering the scene (task ${id}). Ask for the result in a minute and it will be checked.`,
   );
 }
 
-// متابعة مهمة قديمة بدل ما نبدأ من الأول (الفيديو بيتحسب مرة واحدة بس).
+// Polling an existing task instead of starting over (a video is billed only once).
 export async function status(taskId) {
   const job = await call(`/contents/generations/tasks/${encodeURIComponent(taskId)}`, {
     headers: headers(),
