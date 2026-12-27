@@ -1,6 +1,6 @@
-// جيت هاب على مستودع واحد بس. القاعدة الصارمة: مفيش كتابة على الفرع الأساسي.
-// كل شغل رفيق بيحصل على فرع بيبدأ بـ rafiq/ وبعدها PR، وصاحب الحساب هو اللي
-// بيدمج. ده محمي في الكود نفسه، مش بالكلام في وصف الأداة.
+// GitHub on one repository only. The hard rule: no writing to the base branch.
+// All of Rafiq's work happens on a branch starting with rafiq/ and then a PR, and the account
+// owner does the merging. That is enforced in the code itself, not by wording in the tool description.
 import { config } from './config.js';
 
 const BRANCH_PREFIX = 'rafiq/';
@@ -32,7 +32,7 @@ async function gh(path, { method = 'GET', body, raw = false } = {}) {
     try {
       message = JSON.parse(text).message || message;
     } catch {
-      // النص زي ما هو
+      // The text as it is
     }
     throw new Error(`GitHub ${res.status}: ${message}`);
   }
@@ -40,15 +40,15 @@ async function gh(path, { method = 'GET', body, raw = false } = {}) {
   return text ? JSON.parse(text) : {};
 }
 
-// فرع الشغل لازم يكون فرع جديد باسم رفيق، ومينفعش يكون الفرع الأساسي.
+// The work branch must be a new rafiq/ branch, and it cannot be the base branch.
 export function workingBranch(name) {
   const branch = String(name || '').trim();
-  if (!branch) throw new Error('محتاج اسم فرع.');
+  if (!branch) throw new Error('A branch name is needed.');
   if (branch === config.github.baseBranch) {
-    throw new Error('ممنوع الكتابة على الفرع الأساسي. الشغل بيحصل على فرع rafiq/ وبعدها PR.');
+    throw new Error('Writing to the base branch is not allowed. Work happens on a rafiq/ branch and then a PR.');
   }
   if (!branch.startsWith(BRANCH_PREFIX)) {
-    throw new Error(`اسم الفرع لازم يبدأ بـ ${BRANCH_PREFIX}`);
+    throw new Error(`The branch name must start with ${BRANCH_PREFIX}`);
   }
   return branch;
 }
@@ -65,7 +65,7 @@ export async function listFiles(path = '') {
 
 export async function readFile(path, ref) {
   const data = await gh(repoPath(`/contents/${String(path).replace(/^\//, '')}${ref ? `?ref=${encodeURIComponent(ref)}` : ''}`));
-  if (data.encoding !== 'base64') throw new Error('الملف مش نصي أو كبير.');
+  if (data.encoding !== 'base64') throw new Error('The file is not text or is too large.');
   return { path: data.path, sha: data.sha, content: Buffer.from(data.content, 'base64').toString('utf8') };
 }
 
@@ -78,7 +78,7 @@ export async function createBranch(name, from) {
   const branch = workingBranch(name);
   const base = from || config.github.baseBranch;
   const sha = await headSha(base);
-  if (!sha) throw new Error(`مش لاقي الفرع ${base}`);
+  if (!sha) throw new Error(`Branch ${base} not found`);
   await gh(repoPath('/git/refs'), {
     method: 'POST',
     body: { ref: `refs/heads/${branch}`, sha },
@@ -94,7 +94,7 @@ export async function writeFile({ path, content, message, branch }) {
     const existing = await gh(repoPath(`/contents/${file}?ref=${encodeURIComponent(target)}`));
     sha = existing.sha;
   } catch (err) {
-    if (!/404/.test(String(err.message))) throw err; // ملف جديد
+    if (!/404/.test(String(err.message))) throw err; // a new file
   }
   const result = await gh(repoPath(`/contents/${file}`), {
     method: 'PUT',
@@ -112,14 +112,14 @@ export async function openPr({ branch, title, body }) {
   const head = workingBranch(branch);
   const pr = await gh(repoPath('/pulls'), {
     method: 'POST',
-    body: { head, base: config.github.baseBranch, title: title || 'رفيق: تعديلات', body: body || '' },
+    body: { head, base: config.github.baseBranch, title: title || 'Rafiq: changes', body: body || '' },
   });
   return { number: pr.number, url: pr.html_url, branch: head };
 }
 
-// آخر تشغيل لـ Actions على فرع: نجح ولا لأ.
-// الدمج: بيتنادى بعد بوابة التست بس، ومش بيكتب على الفرع الأساسي مباشرة —
-// بيدمج الـPR نفسه.
+// The last Actions run on a branch: did it pass.
+// Merging: called only after the test gate, and it does not write to the base branch directly -
+// it merges the PR itself.
 export async function mergePr({ number, method = 'squash' }) {
   return gh(repoPath(`/pulls/${number}/merge`), {
     method: 'PUT',
@@ -141,7 +141,7 @@ export async function latestRun(branch) {
   };
 }
 
-// لوج آخر وظيفة في التشغيل، نص عادي (GitHub بيرجّعه كـ text).
+// The log of the last job in the run, plain text (GitHub returns it as text).
 export async function jobLogs(runId) {
   const jobs = await gh(repoPath(`/actions/runs/${runId}/jobs`));
   const job = jobs.jobs?.[0];
