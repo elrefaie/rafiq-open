@@ -1,6 +1,6 @@
-// الذاكرة الدلالية: بنحوّل الرسائل والملاحظات والحقائق لمتجهات في pgvector،
-// ووقت كل رسالة بنجيب أقرب حاجات ليها ونحطها في البرومبت. لو pgvector مش متاح
-// (زي بيئة الاختبار) كل الدوال بترجع فاضي بهدوء بدل ما توقع الرد.
+// Semantic memory: messages, notes and facts become vectors in pgvector, and for every message
+// the nearest items are fetched and put in the prompt. If pgvector is not available (like the test
+// environment) every function returns empty quietly instead of failing the reply.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -17,11 +17,11 @@ export async function vectorAvailable() {
   } catch {
     available = false;
   }
-  if (!available) logger.info('pgvector مش متاح، الذاكرة الدلالية متوقفة', { source: 'memory' });
+  if (!available) logger.info('pgvector is not available, semantic memory is off', { source: 'memory' });
   return available;
 }
 
-// اختبارات بتستخدم الدالة دي عشان تصفّر الحالة المخزّنة.
+// Tests use this function to reset the stored state.
 export function resetMemoryState() {
   available = null;
   cachedModel = null;
@@ -51,8 +51,8 @@ export async function resolveEmbedModel() {
   const names = list
     .filter((m) => (m.supportedGenerationMethods || []).includes('embedContent'))
     .map((m) => String(m.name || '').replace(/^models\//, ''));
-  if (!names.length) throw new Error('مفيش موديل embeddings في حساب Gemini');
-  // gemini-embedding-001 الأحدث؛ text-embedding-004 أرخص واحتياطي كويس.
+  if (!names.length) throw new Error('No embeddings model on this Gemini account');
+  // gemini-embedding-001 is the newest; text-embedding-004 is cheaper and a good fallback.
   cachedModel = names.find((n) => n.includes('gemini-embedding')) || names[0];
   logger.info('embed model resolved', { source: 'memory', model: cachedModel });
   return cachedModel;
@@ -60,7 +60,7 @@ export async function resolveEmbedModel() {
 
 export async function embedText(text) {
   const { apiKey, baseUrl } = config.llm.gemini;
-  if (!apiKey) throw new Error('مفيش مفتاح Gemini للـembeddings');
+  if (!apiKey) throw new Error('No Gemini key for embeddings');
   const model = await resolveEmbedModel();
   const body = {
     model: `models/${model}`,
@@ -76,9 +76,9 @@ export async function embedText(text) {
   const raw = await res.text();
   if (!res.ok) throw new Error(`Gemini embed ${res.status}: ${raw.slice(0, 300)}`);
   const values = JSON.parse(raw)?.embedding?.values;
-  if (!Array.isArray(values) || !values.length) throw new Error('Gemini مارجّعش embedding');
+  if (!Array.isArray(values) || !values.length) throw new Error('Gemini returned no embedding');
   if (values.length !== config.embedding.dim) {
-    throw new Error(`أبعاد الـembedding ${values.length} مش ${config.embedding.dim}`);
+    throw new Error(`Embedding dimension ${values.length} is not ${config.embedding.dim}`);
   }
   return values;
 }
@@ -87,7 +87,7 @@ function toVectorLiteral(values) {
   return `[${values.map((v) => Number(v).toFixed(6)).join(',')}]`;
 }
 
-// تسجيل قطعة واحدة. نفس المصدر بنفس المرجع ما بيتسجلش مرتين.
+// Record one chunk. The same source with the same reference is not recorded twice.
 export async function indexChunk({ userId, source, refId, content }) {
   if (!(await vectorAvailable())) return false;
   const pieces = chunkText(content);
@@ -125,11 +125,11 @@ export async function searchMemory(userId, text, k = 5) {
         LIMIT $3`,
       [userId, toVectorLiteral(embedding), k],
     );
-    // الحد اتخفّض: 0.55 كان بيرمي نتايج مفيدة، والذاكرة أهم من الدقة الزيادة.
+    // The threshold was lowered: 0.55 was throwing away useful results, and memory matters more than extra precision.
     return rows.filter((row) => Number(row.score) > 0.35);
   } catch (err) {
-    // أول فشل بس بيتسجل في error_log (مش كل رسالة) عشان نقدر نعرف السبب
-    // الحقيقي من /web/admin بدل ما الذاكرة تسقط في صمت.
+    // Only the first failure is written to error_log (not every message) so the real cause can be
+    // found in /web/admin instead of memory failing silently.
     if (!searchFailureLogged) {
       searchFailureLogged = true;
       logger.error('memory search failed', err, { source: 'memory_search_failed' });
@@ -140,8 +140,8 @@ export async function searchMemory(userId, text, k = 5) {
   }
 }
 
-// فهرسة اللي موجود قبل كده: ملاحظات وحقائق اتكتبت قبل ما pgvector يتفعّل.
-// بتتنادى مرة واحدة لكل مستخدم في كل تشغيل، وما بتلمسش اللي اتفهرس خلاص.
+// Index what already exists: notes and facts written before pgvector was switched on.
+// Called once per user per run, and it does not touch what is already indexed.
 export async function backfillUser(userId, { limit = 40 } = {}) {
   if (!(await vectorAvailable())) return { indexed: 0, skipped: 'no pgvector' };
   let indexed = 0;
@@ -179,9 +179,9 @@ export async function backfillUser(userId, { limit = 40 } = {}) {
   return { indexed };
 }
 
-// استرجاع احتياطي بالكلمات: لو البحث بالمعنى رجّع فاضي (أو الـembeddings
-// وقعت)، بنجيب أقرب رسايل وملاحظات فيها كلمات من كلام المستخدم. ده بيخلي
-// الذاكرة تفضل شغالة حتى لو مزوّد الـembeddings اتأخر أو الحد ماوصلش.
+// Keyword fallback: if the semantic search returns nothing (or the embeddings failed), the nearest
+// messages and notes containing words from the user's own text are fetched. That keeps memory
+// working even when the embeddings provider is slow or the threshold is not met.
 export async function keywordRecall(userId, text, k = 3) {
   const words = String(text || '')
     .toLowerCase()
@@ -224,7 +224,7 @@ export async function keywordRecall(userId, text, k = 3) {
   }
 }
 
-// الواجهة اللي الوكيل بيناديها: بالمعنى الأول، وبالكلمات لو مالقاش حاجة.
+// The interface the agent calls: semantic first, keywords if nothing was found.
 export async function recallMemory(userId, text, k = 5) {
   const semantic = await searchMemory(userId, text, k);
   if (semantic.length >= k) return semantic;
@@ -235,5 +235,5 @@ export async function recallMemory(userId, text, k = 5) {
 export function memoryBlock(rows = []) {
   if (!rows.length) return '';
   const lines = rows.map((row) => `- ${row.content}`);
-  return `\n\nحاجات من كلام صاحبك قبل كده قد تكون ليها علاقة (متقولش إنك بتفتكرها، استخدمها بس لو مفيدة):\n${lines.join('\n')}`;
+  return `\n\nThings from your owner's earlier messages that may be relevant (do not say you remember them, just use them if useful):\n${lines.join('\n')}`;
 }
