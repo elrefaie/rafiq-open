@@ -1,7 +1,7 @@
-// الفيديو: مزوّدان مجانيان، وكل واحد ليه استخدامه.
-// فابلن = مشهد حقيقي من وصف مكتوب (٥ ثواني، 480p، رصيد دولار مجاني).
-// JSON2Video = تركيب مشاهد من نص/صور لحد ٦٠ ثانية (٦٠٠ ثانية مجانية، فيها علامة مائية).
-// الاختيار بيفضل للموديل، ولو محددش بناخد فابلن لأنه اللي بيعمل مشهد من خيال.
+// Video: three free providers, each with its own use.
+// Fablun = a real scene from a written description (5 seconds, 480p, a free dollar of credit).
+// JSON2Video = assembling scenes from text/images up to 60 seconds (600 free seconds, watermarked).
+// The choice is left to the model, and if it does not pick, Fablun is used because it makes a scene from imagination.
 import { config } from '../config.js';
 import * as fablun from './fablun.js';
 import * as json2video from './json2video.js';
@@ -13,8 +13,8 @@ export function configuredProviders() {
   return Object.keys(providers).filter((name) => providers[name].ready());
 }
 
-// فابلن الأول لأنه اللي بيعمل مشهد من وصف ومسموح ينشر.
-// سيليكون فلو آخر واحد لأنه استخدام شخصي بس (شروطهم بتمنع التجاري).
+// Fablun first because it makes a scene from a description and publishing is allowed.
+// SiliconFlow last because it is personal use only (its terms exclude commercial use).
 export function defaultProvider() {
   if (fablun.ready()) return 'fablun';
   if (json2video.ready()) return 'json2video';
@@ -25,27 +25,27 @@ export function defaultProvider() {
 export async function makeVideo({ provider, prompt, seconds, imageUrl = null }) {
   const name = provider || defaultProvider();
   if (!name) {
-    throw new Error('مفيش مفتاح فيديو متظبط (RF_FABLUN_API_KEY أو RF_JSON2VIDEO_API_KEY أو RF_SILICONFLOW_API_KEY).');
+    throw new Error('No video key is configured (RF_FABLUN_API_KEY, RF_JSON2VIDEO_API_KEY or RF_SILICONFLOW_API_KEY).');
   }
   const impl = providers[name];
-  if (!impl) throw new Error(`مزوّد فيديو غير معروف: ${name}`);
-  if (!impl.ready()) throw new Error(`مفتاح ${name} مش متظبط على السيرفر.`);
+  if (!impl) throw new Error(`Unknown video provider: ${name}`);
+  if (!impl.ready()) throw new Error(`The ${name} key is not configured on the server.`);
   return impl.make({ prompt, seconds, imageUrl });
 }
 
 export async function videoStatus({ provider, id }) {
   const name = provider || defaultProvider();
   const impl = providers[name];
-  if (!impl?.status) throw new Error(`مفيش متابعة للمزوّد ${name}`);
+  if (!impl?.status) throw new Error(`The provider ${name} has no status check`);
   return impl.status(id);
 }
 
 export function videoLimits() {
   return {
-    fablun: fablun.ready() ? { max_seconds: 12, resolutions: ['480p'], free_credit: 'دولار ≈ ٨ مقاطع ٥ ثواني' } : null,
-    json2video: json2video.ready() ? { max_seconds: 60, resolutions: ['full-hd'], free_quota: '٦٠٠ ثانية، فيها علامة مائية' } : null,
+    fablun: fablun.ready() ? { max_seconds: 12, resolutions: ['480p'], free_credit: 'one dollar, about eight 5-second clips' } : null,
+    json2video: json2video.ready() ? { max_seconds: 60, resolutions: ['full-hd'], free_quota: '600 seconds, watermarked' } : null,
     siliconflow: siliconflow.ready()
-      ? { max_seconds: 15, resolutions: ['480p', '768p'], free_quota: 'رصيد مجاني', commercial_use: false }
+      ? { max_seconds: 15, resolutions: ['480p', '768p'], free_quota: 'free credit', commercial_use: false }
       : null,
     wait_seconds: config.video.waitSeconds,
   };
