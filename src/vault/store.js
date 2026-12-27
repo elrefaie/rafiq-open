@@ -39,7 +39,7 @@ async function ensureSchema() {
   return schemaReady;
 }
 
-// htsgroup.net / https://apps.htsgroup.net/ords/apex -> apps.htsgroup.net
+// example.com / https://apps.example.com/ords/apex -> apps.example.com
 export function normalizeSite(value) {
   const raw = String(value || '').trim().toLowerCase();
   if (!raw) return '';
