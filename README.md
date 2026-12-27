@@ -23,6 +23,12 @@ psql "$DATABASE_URL" -f db/schema.sql
 npm start
 ```
 
+If your database was created before this change, run this once so old rows match the new default:
+
+```sql
+UPDATE expenses SET category = 'other' WHERE category = U&'\062A\0627\0646\064A';
+```
+
 ## Environment variables
 All values are yours to fill - the repository contains no keys. The full list is in `.env.example`; the main ones:
 
