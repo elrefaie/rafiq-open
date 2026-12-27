@@ -1,6 +1,6 @@
-// رياكشن مناسب لكل رسالة. تليجرام بيقبل مجموعة إيموجي محددة بس، فبنختار من
-// الكتالوج المسموح حسب نوع المحتوى، وبنبدّل بين كام اختيار عشان مايبقاش نفس
-// الإيموجي على كل رسالة.
+// A fitting reaction for every message. Telegram accepts only a fixed set of emoji, so the choice
+// comes from the allowed catalog by content type, and it rotates between a few options so the same
+// emoji is not on every message.
 const CATALOG = {
   voice: ['🤝', '👀'],
   photo: ['🤩', '👀'],
@@ -16,15 +16,15 @@ const CATALOG = {
   plain: ['👍', '👌', '💯'],
 };
 
-// الترتيب مهم: الخبر الحلو والزعل قبل سؤال عام، عشان «تم بنجاح؟» تاخد احتفال.
+// The order matters: good news and bad news come before a general question, so "did it go through?" gets a celebration.
 const PATTERNS = [
-  ['good', /(مبروك|ألف مبروك|تم بنجاح|نجحت|نجح|اتحل|خلصنا|خلصت|وصل|تمام كده|great|done|success|shipped)/iu],
-  ['bad', /(مشكلة|مش شغال|مش راضي|زعلان|متأخر|تأخر|فشل|غلط|خطأ|للأسف|مش قادر|bad|broken|late|failed|wrong)/iu],
-  ['thanks', /(شكرا|شكرًا|تسلم|متشكر|برافو|جزاك|thanks|thank you|appreciate)/iu],
-  ['greeting', /(صباح|مساء|السلام عليكم|أهلا|اهلا|hello|\bhi\b|good morning|good evening)/iu],
-  ['money', /(جنيه|ج\.م|ريال|دولار|فلوس|مصروف|راتب|salary|expense|price|budget)/iu],
-  ['task', /(فكرني|افتكرني|ذكرني|ضيف|احجز|remind|add|book)/iu],
-  ['question', /(\?|؟|\bإيه\b|\bايه\b|فين|إزاي|ازاي|ليه|امتى|إمتى|كام|مين|هل|\bwhat\b|\bwhere\b|\bwhen\b|\bwhy\b|\bhow\b|\bwhich\b|\bwho\b)/iu],
+  ['good', /(great|done|success|shipped|works|fixed|finished|arrived|nice)/iu],
+  ['bad', /(bad|broken|late|failed|wrong|problem|issue|stuck|cannot)/iu],
+  ['thanks', /(thanks|thank you|appreciate|cheers)/iu],
+  ['greeting', /(hello|\bhi\b|\bhey\b|good morning|good evening)/iu],
+  ['money', /(salary|expense|price|budget|cost|paid|invoice)/iu],
+  ['task', /(remind|add|book|schedule)/iu],
+  ['question', /(\?|\bwhat\b|\bwhere\b|\bwhen\b|\bwhy\b|\bhow\b|\bwhich\b|\bwho\b)/iu],
 ];
 
 function hash(value) {
@@ -40,7 +40,7 @@ export function reactionCategory(text, kind = 'text') {
   return 'plain';
 }
 
-// نفس الرسالة بتاخد نفس الرياكشن دايمًا، ورسايل مختلفة بتاخد اختيارات مختلفة.
+// The same message always gets the same reaction, and different messages get different choices.
 export function pickReaction({ text = '', kind = 'text', id = 0 } = {}) {
   const category = reactionCategory(text, kind);
   const list = CATALOG[category] || CATALOG.plain;
