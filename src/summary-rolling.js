@@ -1,13 +1,14 @@
-// ملخص متجدد للمحادثة: بدل ما نبعت للموديل كل التاريخ، بنلخّص اللي فات
-// كل عدد رسائل، والملخص بيتحط في البرومبت. التاريخ الكامل يفضل في الداتابيز.
+// A rolling conversation summary: instead of sending the model the whole history, what came before
+// is summarised every so many messages, and the summary goes into the prompt. The full history stays
+// in the database.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
 import * as llm from './llm/index.js';
 
-const SUMMARY_PROMPT = `لخّص المحادثة دي في نقاط قصيرة جدًا (٥ نقاط بالكتير).
-ركّز على: طلبات صاحبك المتكررة، قراراته، الأسماء والمواعيد المهمة، وأي حاجة لسه معلّقة.
-من غير مقدمات، ومن غير كلام عن نفسك.`;
+const SUMMARY_PROMPT = `Summarise this conversation in very short points (5 points at most).
+Focus on: your owner's repeated requests, their decisions, the important names and dates, and anything still open.
+No preamble, and no talking about yourself.`;
 
 export async function currentSummary(userId) {
   const { rows } = await query(
@@ -17,7 +18,7 @@ export async function currentSummary(userId) {
   return rows[0] || null;
 }
 
-// عدد الرسايل الجديدة من آخر تلخيص.
+// The number of new messages since the last summary.
 async function newMessageCount(userId, coveredUntil) {
   const { rows } = await query(
     'SELECT count(*)::int AS c FROM messages WHERE user_id = $1 AND id > $2',
@@ -41,13 +42,13 @@ export async function maybeUpdateSummary(user) {
   if (!messages.length) return { skipped: 'nothing to summarize' };
 
   const transcript = messages
-    .map((m) => `${m.role === 'user' ? 'صاحبك' : 'رفيق'}: ${String(m.content).slice(0, 500)}`)
+    .map((m) => `${m.role === 'user' ? 'Owner' : 'Rafiq'}: ${String(m.content).slice(0, 500)}`)
     .join('\n');
-  const previous = existing?.summary ? `ملخص سابق:\n${existing.summary}\n\n` : '';
+  const previous = existing?.summary ? `Earlier summary:\n${existing.summary}\n\n` : '';
 
   const result = await llm.complete({
     system: SUMMARY_PROMPT,
-    messages: [{ role: 'user', content: `${previous}المحادثة الجديدة:\n${transcript}` }],
+    messages: [{ role: 'user', content: `${previous}New conversation:\n${transcript}` }],
   });
   const summary = String(result.text || '').trim().slice(0, 2000);
   if (!summary) return { skipped: 'empty summary' };
@@ -71,5 +72,5 @@ export async function maybeUpdateSummary(user) {
 export async function summaryBlock(userId) {
   const row = await currentSummary(userId);
   if (!row?.summary) return '';
-  return `\n\nملخص المحادثة السابقة (سياق مختصر):\n${row.summary}`;
+  return `\n\nSummary of the earlier conversation (short context):\n${row.summary}`;
 }
