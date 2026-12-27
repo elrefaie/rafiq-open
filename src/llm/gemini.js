@@ -213,9 +213,9 @@
 213
 214
 215
-// محوّل Gemini (الخطة المجانية من Google AI Studio).
-// بيستخدم generateContent + function calling، وبيقرا الصور والـ PDF والصوت
-// زي النص بالظبط (inline data)، فمفيش أي خدمة تانية مطلوبة.
+// Gemini adapter (the free Google AI Studio tier).
+// Uses generateContent with function calling, and reads images, PDFs and audio
+// exactly like text (inline data), so no other service is needed.
 import { config } from '../config.js';
 import { postJson } from './fetch-retry.js';
 import { logger } from '../logger.js';
@@ -232,7 +232,7 @@ function toGeminiSchema(node) {
       for (const [k, v] of Object.entries(value)) out.properties[k] = toGeminiSchema(v);
     } else if (key === 'items') out.items = toGeminiSchema(value);
     else if (['description', 'required', 'enum', 'format'].includes(key)) out[key] = toGeminiSchema(value);
-    // أي مفتاح تاني (additionalProperties, default...) Gemini بيرفضه
+    // Any other key (additionalProperties, default...) is rejected by Gemini
   }
   return out;
 }
@@ -257,7 +257,7 @@ function safeParse(text) {
 }
 
 
-// أجزاء الوسيط (من src/media.js) → parts بتاعة Gemini.
+// Attachment parts (from src/media.js) -> Gemini parts.
 function toGeminiPart(part) {
   if (!part) return null;
   if (part.type === 'text') return part.text ? { text: part.text } : null;
@@ -266,9 +266,9 @@ function toGeminiPart(part) {
 }
 
 
-// تاريخ المحادثة (نفس الشكل المخزّن في الداتابيز) → contents بتاعة Gemini.
-// مهم: موديلات Gemini 3 بترفض functionCall من غير thoughtSignature الأصلي بتاعها،
-// فبنحتفظ بالتوقيع مع كل نداء أداة ونرجّعه زي ما هو.
+// Conversation history (the same shape stored in the database) -> Gemini contents.
+// Important: Gemini 3 models reject a functionCall without its original thoughtSignature,
+// so the signature is kept with every tool call and sent back unchanged.
 export function buildContents(messages, media = null) {
   const contents = [];
   const push = (role, parts) => {
@@ -299,8 +299,8 @@ export function buildContents(messages, media = null) {
             thoughtSignature: call.thoughtSignature,
           });
         } else {
-          // نداء قديم من غير توقيع: بنبعته كوصف نصي بدل functionCall عشان الطلب مايترفضش
-          parts.push({ text: `[نفّذت الأداة ${call.name} بالمدخلات ${JSON.stringify(call.args || {})}]` });
+          // An old call without a signature: sent as a text description instead of a functionCall so the request is not rejected
+          parts.push({ text: `[Ran tool ${call.name} with input ${JSON.stringify(call.args || {})}]` });
         }
       }
       if (parts.length) push('model', parts);
@@ -310,13 +310,13 @@ export function buildContents(messages, media = null) {
           { functionResponse: { name: m.toolName || 'tool', response: safeParse(m.content) } },
         ]);
       } else {
-        push('user', [{ text: `[نتيجة الأداة ${m.toolName || 'tool'}: ${m.content}]` }]);
+        push('user', [{ text: `[Tool result ${m.toolName || 'tool'}: ${m.content}]` }]);
       }
     }
   }
 
 
-  // وسيط الرسالة الحالية بيتحط مع آخر رسالة من المستخدم (الصورة أو الملف نفسه).
+  // The current message's attachments go with the last user message (the image or the file itself).
   const mediaParts = (media?.parts || []).map(toGeminiPart).filter(Boolean);
   if (mediaParts.length) {
     const last = contents[contents.length - 1];
@@ -329,19 +329,19 @@ export function buildContents(messages, media = null) {
 }
 
 
-// Gemini بيرفض أي functionCall مش متبوع على طول بـ functionResponse، وأي تاريخ
-// بيبدأ من نص المحادثة (نافذة آخر N رسالة) ممكن يقطع زوج النداء/الرد، أو يبدأ
-// بدور موديل. فبنظبّط الشكل قبل الإرسال: القايمة تبدأ برسالة مستخدم، وأي نداء
-// من غير رد (أو رد من غير نداء) بيتحوّل لنص عادي بدل ما الطلب كله يترفض.
+// Gemini rejects any functionCall that is not followed straight away by a functionResponse, and any
+// history that starts mid-conversation (a window of the last N messages) can cut a call/response pair
+// or start on a model turn. So the shape is fixed before sending: the list starts on a user message, and
+// any call without a response (or response without a call) becomes plain text instead of failing the request.
 function callAsText(part) {
   const name = part.functionCall?.name || 'tool';
-  return { text: `[نفّذت الأداة ${name} بالمدخلات ${JSON.stringify(part.functionCall?.args || {})}]` };
+  return { text: `[Ran tool ${name} with input ${JSON.stringify(part.functionCall?.args || {})}]` };
 }
 
 
 function responseAsText(part) {
   const name = part.functionResponse?.name || 'tool';
-  return { text: `[نتيجة الأداة ${name}: ${JSON.stringify(part.functionResponse?.response ?? {})}]` };
+  return { text: `[Tool result ${name}: ${JSON.stringify(part.functionResponse?.response ?? {})}]` };
 }
 
 
@@ -375,9 +375,9 @@ export function sanitizeContents(contents) {
 }
 
 
-// آخر حل: لو Gemini رفض ترتيب النداء/الرد (400 INVALID_ARGUMENT)، بنبعت الطلب
-// تاني مرة واحدة بتاريخ مسطّح: كل نداء أداة وكل نتيجة بتتحوّل لنص عادي، فمفيش
-// أي functionCall يتيم. الموديل بيفضل شايف كل نتيجة أداة، بس الطلب مايترفضش.
+// Last resort: if Gemini rejects the call/response ordering (400 INVALID_ARGUMENT), the request is sent
+// once more with a flattened history: every tool call and every result becomes plain text, so no
+// functionCall is left orphaned. The model still sees every tool result, but the request is not rejected.
 export function flattenContents(contents) {
   return contents.map((turn) => ({
     role: turn.role,
@@ -400,7 +400,7 @@ async function generate(body) {
   try {
     return JSON.parse(raw);
   } catch {
-    throw new Error(`Gemini رد مش JSON: ${raw.slice(0, 300)}`);
+    throw new Error(`Gemini returned non-JSON: ${raw.slice(0, 300)}`);
   }
 }
 
@@ -430,7 +430,7 @@ export async function complete({ system, messages, tools = [], media = null }) {
   } catch (err) {
     const message = String(err && err.message ? err.message : err);
     if (!/^Gemini 400/.test(message) || !/function call turn/i.test(message)) throw err;
-    logger.warn('gemini رفض ترتيب النداء/الرد — إعادة محاولة بتاريخ مسطّح', { source: 'llm.gemini' });
+    logger.warn('gemini rejected the call/response ordering - retrying with a flattened history', { source: 'llm.gemini' });
     data = await generate({ ...body, contents: flattenContents(body.contents) });
   }
   const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -440,7 +440,7 @@ export async function complete({ system, messages, tools = [], media = null }) {
       id: `call_${Date.now()}_${i}`,
       name: p.functionCall.name,
       args: p.functionCall.args || {},
-      // Gemini 3 بيرجّع توقيع لازم يتبعت تاني مع النداء في الرد اللي بعده
+      // Gemini 3 returns a signature that must be sent back with the call in the next reply
       thoughtSignature: p.thoughtSignature || p.thought_signature || null,
     }));
 
@@ -451,11 +451,11 @@ export async function complete({ system, messages, tools = [], media = null }) {
 }
 
 
-// تفريغ الرسائل الصوتية: نداء من غير أدوات، بيرجّع النص بس.
-const TRANSCRIBE_PROMPT = `انت بتفرّغ رسايل صوتية بالعامية المصرية.
-اكتب اللي اتقال بالحرف وبنفس اللغة اللي اتكلم بيها: عربي مصري زي ما هو، وأي كلمة إنجليزي تكتبها إنجليزي.
-من غير شرح ولا تعليق ولا ترقيم ولا أسماء متحدثين.
-لو مفيش كلام مفهوم في التسجيل اكتب بس: [مفيش كلام مفهوم]`;
+// Voice message transcription: a call with no tools that returns the text only.
+const TRANSCRIBE_PROMPT = `You transcribe voice messages.
+Write exactly what was said, in the language it was spoken in: keep the speaker's own language and keep English words in English.
+No explanation, no commentary, no numbering and no speaker names.
+If the recording has no understandable speech, write only: [no clear speech]`;
 
 
 export async function transcribe({ data, mimeType }) {
@@ -464,7 +464,7 @@ export async function transcribe({ data, mimeType }) {
     contents: [
       {
         role: 'user',
-        parts: [{ inlineData: { mimeType, data } }, { text: 'فرّغ التسجيل ده.' }],
+        parts: [{ inlineData: { mimeType, data } }, { text: 'Transcribe this recording.' }],
       },
     ],
     generationConfig: { temperature: 0, maxOutputTokens: 2048 },
