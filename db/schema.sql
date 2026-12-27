@@ -224,7 +224,7 @@ CREATE TABLE IF NOT EXISTS expenses (
   user_id      INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   amount       NUMERIC(12,2) NOT NULL,
   currency     TEXT NOT NULL DEFAULT 'EGP',
-  category     TEXT NOT NULL DEFAULT 'تاني',
+  category     TEXT NOT NULL DEFAULT 'other',
   note         TEXT NOT NULL DEFAULT '',
   spent_at     DATE NOT NULL DEFAULT CURRENT_DATE,
   status       TEXT NOT NULL DEFAULT 'pending',
