@@ -1,6 +1,6 @@
-// أداة «مُنجَز» في الشات: بتقرا تقدم كل تاسك وبتحدّث نقاطه من كلام طبيعي
-// زي «خلصنا خلفية شاشة اللوجن وناقص تجربة على سيرفر خارجي».
-// النسبة بتتحسب من النقط نفسها (منجز ÷ إجمالي) — مفيش رقم مكتوب بإيد.
+// The tracker tool in the chat: it reads each task's progress and updates its points from natural language
+// like "we finished the login screen background and still need a test on an external server".
+// The percentage is computed from the points themselves (done / total) - no number is typed by hand.
 import { query } from '../db.js';
 
 const TZ = 'Africa/Cairo';
@@ -27,14 +27,11 @@ async function ensure() {
   ready = true;
 }
 
-// تطبيع عربي بسيط: نشيل التشكيل والتطويل، نوحّد الألف والياء والتاء المربوطة،
-// ونشيل علامات الترقيم — عشان المطابقة تشتغل مهما كانت الكتابة.
+// Simple normalization: drop diacritics, then strip punctuation and collapse spaces,
+// so matching works however the title is written.
 function norm(value) {
   return String(value || '')
     .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -93,11 +90,12 @@ function progressOf(items) {
 
 function summaryLine(task, items) {
   const p = progressOf(items);
-  return `${task.title} — ${p.percent}٪ (${p.done}/${p.total})`;
+  return `${task.title} - ${p.percent}% (${p.done}/${p.total})`;
 }
 
-// التاسك بيتقفل لوحده لما كل نقطه فيه تخلص، وبيتفتح تاني لو نقطه اتفتحت.
-// من غير ده إحصائيات «مقفول» و«اتقفل الشهر ده» في الصفحة بتفضل صفر للأبد، ومفيش زر في الواجهة بيقفل تاسك.
+// A task closes on its own when every point in it is done, and reopens if a point is reopened.
+// Without this the "closed" and "closed this month" stats on the page stay zero forever, and no button
+// in the interface closes a task.
 export async function syncTaskStatus(taskId) {
   if (!taskId) return null;
   const { rows } = await query(
@@ -129,7 +127,7 @@ export async function monjazTool(args, user) {
   await ensure();
   const action = String(args?.action || 'list').toLowerCase();
   const tasks = await loadTasks();
-  if (!tasks.length) return { ok: false, error: 'مفيش تاسكات في منجز لسه.' };
+  if (!tasks.length) return { ok: false, error: 'There are no tasks in the tracker yet.' };
   const items = await loadItems(tasks.map((task) => task.id));
   const byTask = new Map(tasks.map((task) => [task.id, []]));
   for (const item of items) byTask.get(item.task_id)?.push(item);
@@ -155,17 +153,17 @@ export async function monjazTool(args, user) {
           open_items: own.filter((item) => !item.done).map((item) => item.title),
         };
       }),
-      message: list.length ? 'دي حالة التاسكات في منجز.' : 'مفيش تاسك بالاسم ده في منجز.',
+      message: list.length ? 'Here is where the tasks stand.' : 'There is no task with that name.',
     };
   }
 
   if (action === 'update') {
     const wantedTask = String(args?.task || '').trim();
     const incoming = Array.isArray(args?.items) ? args.items : [];
-    if (!incoming.length) return { ok: false, error: 'محتاج النقط اللي اتغيرت (title + done).' };
+    if (!incoming.length) return { ok: false, error: 'The points that changed are needed (title + done).' };
     const task = wantedTask ? bestMatch(tasks, wantedTask, ['title', 'project'], 0.4) : { row: tasks[0] };
     if (!task?.row) {
-      return { ok: false, error: `مفيش تاسك اسمه «${wantedTask}» في منجز. التاسكات: ${tasks.map((t) => t.title).join('، ')}` };
+      return { ok: false, error: `There is no task called "${wantedTask}". Tasks: ${tasks.map((t) => t.title).join(', ')}` };
     }
     const own = byTask.get(task.row.id) || [];
     const updated = [];
@@ -210,9 +208,9 @@ export async function monjazTool(args, user) {
       updated,
       added,
       missing,
-      message: `${summaryLine(task.row, own)}${updated.length ? ` — اتحدّث ${updated.length} نقطة` : ''}${added.length ? ` — اتضاف ${added.length} نقطة جديدة` : ''}${missing.length ? ` — مش لاقي: ${missing.join('، ')}` : ''}.`,
+      message: `${summaryLine(task.row, own)}${updated.length ? ` - ${updated.length} points updated` : ''}${added.length ? ` - ${added.length} new points added` : ''}${missing.length ? ` - not found: ${missing.join(', ')}` : ''}.`,
     };
   }
 
-  return { ok: false, error: 'action لازم تكون list أو update.' };
+  return { ok: false, error: 'action must be list or update.' };
 }
