@@ -1,7 +1,7 @@
-// سيليكون فلو (SiliconFlow) على MiniMax-H3: توليد مشهد من وصف، ٥ لـ ١٥ ثانية،
-// 480p أو 768p، وبياخد صورة كأول/آخر فريم.
-// مهم: استخدام شخصي بس. شروطهم (بند 3.4(p)) بتمنع الاستخدام التجاري، فأي فيديو
-// من هنا مينفعش ينشر أو يتحقق منه ربح. الحد ده مكتوب في وصف الأداة كمان.
+// SiliconFlow on MiniMax-H3: a scene generated from a description, 5 to 15 seconds,
+// 480p or 768p, and it accepts an image as the first or last frame.
+// Important: personal use only. Their terms (section 3.4(p)) exclude commercial use, so any video
+// from here cannot be published or monetised. That limit is also stated in the tool description.
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 
@@ -31,7 +31,7 @@ async function call(path, body) {
     data = { raw };
   }
   if (!res.ok) {
-    throw new Error(`سيليكون فلو ${res.status}: ${data.message || raw.slice(0, 300)}`);
+    throw new Error(`SiliconFlow ${res.status}: ${data.message || raw.slice(0, 300)}`);
   }
   return data;
 }
@@ -49,7 +49,7 @@ export async function make({ prompt, seconds = 5, imageUrl = null }) {
 
   const submit = await call('/video/submit', payload);
   const requestId = submit.requestId;
-  if (!requestId) throw new Error('سيليكون فلو مارجّعش requestId');
+  if (!requestId) throw new Error('SiliconFlow returned no requestId');
 
   const deadline = Date.now() + config.video.waitSeconds * 1000;
   while (Date.now() < deadline) {
@@ -57,7 +57,7 @@ export async function make({ prompt, seconds = 5, imageUrl = null }) {
     const job = await call('/video/status', { requestId });
     if (job.status === DONE) {
       const url = job.results?.videos?.[0]?.url;
-      if (!url) throw new Error('سيليكون فلو خلّص من غير لينك فيديو');
+      if (!url) throw new Error('SiliconFlow finished without a video link');
       return {
         provider: 'siliconflow',
         url,
@@ -68,13 +68,13 @@ export async function make({ prompt, seconds = 5, imageUrl = null }) {
       };
     }
     if (job.status === FAILED) {
-      throw new Error(`سيليكون فلو فشل: ${job.reason || 'من غير تفاصيل'}`);
+      throw new Error(`SiliconFlow failed: ${job.reason || 'no details'}`);
     }
   }
 
   logger.warn('siliconflow task still rendering', { source: 'video.siliconflow', request_id: requestId });
   throw new Error(
-    `سيليكون فلو لسه بيرندر (رقم الطلب ${requestId}). قولي "النتيجة" بعد دقيقة وأنا أشوفها.`,
+    `SiliconFlow is still rendering (request ${requestId}). Ask for the result in a minute and it will be checked.`,
   );
 }
 
