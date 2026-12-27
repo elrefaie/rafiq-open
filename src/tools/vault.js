@@ -11,19 +11,19 @@ import {
   saveEntry,
 } from '../vault/store.js';
 
-const OWNER_ONLY_ERROR = 'الخزنة دي لصاحب الحساب بس.';
-const LOCKED = 'الخزنة مقفولة: مفتاح التشفير (RAFIQ_VAULT_KEY) مش متظبط على السيرفر.';
-const SAVED_REPLY = 'اتخزن، مش هيتعرض تاني.';
+const OWNER_ONLY_ERROR = 'This vault is for the account owner only.';
+const LOCKED = 'The vault is locked: the encryption key (RAFIQ_VAULT_KEY) is not configured on the server.';
+const SAVED_REPLY = 'Saved. It will not be shown again.';
 
-// باسورد عمره ما يترجع للموديل ولا للوج — الأدوات بترجع بيانات وصفية بس.
+// A password is never returned to the model or to the log - the tools return metadata only.
 export async function vaultSave(args = {}, ctx = {}) {
   if (ctx?.role !== 'owner') return { ok: false, error: OWNER_ONLY_ERROR };
   if (!vaultReady()) return { ok: false, error: LOCKED };
   const site = normalizeSite(args.site || args.domain || args.url);
   const username = String(args.username || args.user || '').trim().slice(0, 200);
   const password = String(args.password || args.secret || '');
-  if (!site) return { ok: false, error: 'محتاج اسم الموقع أو الدومين.' };
-  if (!password) return { ok: false, error: 'محتاج الباسورد عشان يتخزن.' };
+  if (!site) return { ok: false, error: 'The site name or domain is needed.' };
+  if (!password) return { ok: false, error: 'The password is needed in order to store it.' };
   const row = await saveEntry({
     userId: ctx.id,
     site,
@@ -54,21 +54,21 @@ export async function vaultList(args = {}, ctx = {}) {
   };
 }
 
-// التعبئة المباشرة: الباسورد بيتفك جوه السيرفر ويتحط في الفورم، ومش بيرجع في النتيجة.
+// Direct fill: the password is decrypted inside the server and put into the form, and is never returned in the result.
 export async function vaultFill(args = {}, ctx = {}) {
   if (ctx?.role !== 'owner') return { ok: false, error: OWNER_ONLY_ERROR };
   if (!vaultReady()) return { ok: false, error: LOCKED };
   const target = String(args.url || args.site || '').trim();
   const site = normalizeSite(args.site || args.url);
-  if (!site) return { ok: false, error: 'محتاج الموقع أو الرابط.' };
+  if (!site) return { ok: false, error: 'The site or link is needed.' };
   const row = await findEntry(ctx.id, site);
-  if (!row) return { ok: false, error: `مفيش مدخل محفوظ للموقع ${site}.` };
+  if (!row) return { ok: false, error: `There is no saved entry for ${site}.` };
 
   const pageUrl = /^https?:\/\//i.test(target) ? target : `https://${row.site}`;
   const page = await webRequest({ url: pageUrl }, ctx);
   if (!page?.ok) {
     await logUsage({ entryId: row.id, userId: ctx.id, site: row.site, ok: false, reason: page?.error || page?.status });
-    return { ...page, filled: null, error: page?.error || `الصفحة رجعت ${page?.status}` };
+    return { ...page, filled: null, error: page?.error || `The page returned ${page?.status}` };
   }
   const form = (page.forms || [])[0];
   const fields = form?.fields || [];
@@ -76,7 +76,7 @@ export async function vaultFill(args = {}, ctx = {}) {
   const userField = fields.find((f) => /user|email|login|account|name/i.test(f.name || ''));
   if (!passField) {
     await logUsage({ entryId: row.id, userId: ctx.id, site: row.site, ok: false, reason: 'no password field' });
-    return { ok: false, attempted: true, status: page.status, url: page.url, error: 'مفيش خانة باسورد في الفورم اللي في الصفحة دي.', filled: null };
+    return { ok: false, attempted: true, status: page.status, url: page.url, error: 'There is no password field in the form on this page.', filled: null };
   }
   const secret = await entrySecret(row);
   const body = {};
