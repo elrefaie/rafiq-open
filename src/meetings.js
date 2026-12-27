@@ -1,12 +1,12 @@
-// الاجتماعات: بنستقبل تسجيل (أو أجزاء تسجيل)، بنفرّغه بالمصري وننسب كل جملة
-// لمتحدث، وبنسمح بتسمية المتحدثين مرة واحدة، وبعدين ملخص ونقاط قابلة للتنفيذ.
+// Meetings: we accept a recording (or recording chunks), transcribe it, attribute each line
+// to a speaker, allow naming the speakers once, and then produce a summary and action points.
 //
-// القيود اللي بنشتغل جواها:
-// - مجاني بالكامل: Gemini على الخطة المجانية. عشان كده بنقسّم الصوت لأجزاء
-//   (~١٠ دقايق) بدل ما نبعت ساعة كاملة في طلب واحد، وبنعالج جزء واحد كل مرة.
-// - فصل المتحدثين من مايك واحد مش مضمون ١٠٠٪. الموديل بيدي كل صوت رقم
-//   (S1, S2, ...) وبنمرّر الأسماء المعروفة للأجزاء اللي بعدها عشان يحافظ على
-//   نفس الترقيم، والمستخدم بيسمّيهم بأسمائهم الحقيقية بعد كده.
+// The constraints we work inside:
+// - Entirely free: Gemini on the free plan. That is why we split the audio into chunks
+//   (~10 minutes) instead of sending a whole hour in one request, and we process one chunk at a time.
+// - Speaker separation from a single microphone is never guaranteed. The model gives each voice a number
+//   (S1, S2, ...) and we pass the known names to later chunks so it keeps
+//   the same numbering; the user then gives them their real names.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -23,10 +23,10 @@ import { addMeetingTasks } from './tasks.js';
 const run = promisify(execFile);
 
 export const TMP_ROOT = path.join(os.tmpdir(), 'rafiq-meetings');
-export const MAX_CHUNK_BYTES = 24 * 1024 * 1024; // جزء واحد من التسجيل
-export const MAX_UPLOAD_BYTES = 120 * 1024 * 1024; // ملف تسجيل مرفوع مرة واحدة
-const SEGMENT_SECONDS = 600; // ١٠ دقايق لكل جزء
-const MAX_CHUNKS = 60; // ~١٠ ساعات كحد أقصى
+export const MAX_CHUNK_BYTES = 24 * 1024 * 1024; // one recording chunk
+export const MAX_UPLOAD_BYTES = 120 * 1024 * 1024; // a recording uploaded in one go
+const SEGMENT_SECONDS = 600; // 10 minutes per chunk
+const MAX_CHUNKS = 60; // about 10 hours at most
 
 function dirFor(meetingId) {
   return path.join(TMP_ROOT, String(meetingId));
@@ -36,7 +36,7 @@ function fileFor(meetingId, idx) {
   return path.join(dirFor(meetingId), `chunk-${String(idx).padStart(3, '0')}.bin`);
 }
 
-// ---------- نداء Gemini بيرجّع JSON ----------
+// ---------- A Gemini call that returns JSON ----------
 
 function parseJsonLoose(text) {
   const raw = String(text || '').trim();
@@ -58,8 +58,8 @@ function parseJsonLoose(text) {
   }
 }
 
-// سلسلة الموديلات: لو الموديل الأساسي رد 503 (ضغط) أو 429 (حد مجاني)،
-// بنجرب اللي بعده على طول بدل ما الجزء يضيع.
+// The model chain: if the primary model returns 503 (load) or 429 (free quota),
+// we try the next one right away instead of losing the chunk.
 function modelChain() {
   const list = [config.meeting.model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite'];
   return [...new Set(list.filter(Boolean))];
@@ -78,7 +78,7 @@ async function geminiJson({ system, parts, maxOutputTokens = 8192, timeoutMs = 2
     const res = await postJson(url, { headers: { 'x-goog-api-key': apiKey }, body, timeoutMs }, { retries: 2 });
     if (!res.ok) {
       lastError = new Error(`Gemini ${model} ${res.status}: ${String(res.raw || '').slice(0, 200)}`);
-      if ([400, 404].includes(res.status)) continue; // الموديل مش مدعوم للشكل ده
+      if ([400, 404].includes(res.status)) continue; // the model does not support this shape
       continue;
     }
     try {
@@ -87,11 +87,11 @@ async function geminiJson({ system, parts, maxOutputTokens = 8192, timeoutMs = 2
       lastError = err;
     }
   }
-  throw lastError || new Error('Gemini مش راضي يرد');
+  throw lastError || new Error('Gemini will not answer');
 }
 
-// نداء بيرجّع نص عادي (من غير JSON mode) — بيستخدم كخطة بديلة لو الموديل
-// رجّع JSON فاضي بدل ما الجزء كله يتضيّع.
+// A call that returns plain text (no JSON mode) - used as a fallback if the model
+// returned empty JSON, so the whole chunk is not lost.
 async function geminiText({ system, parts, maxOutputTokens = 4096, timeoutMs = 240_000 }) {
   const { apiKey, baseUrl } = config.llm.gemini;
   let lastError = null;
@@ -115,12 +115,12 @@ async function geminiText({ system, parts, maxOutputTokens = 4096, timeoutMs = 2
         .join('')
         .trim();
       if (text) return text;
-      lastError = new Error(`Gemini ${model}: رد فاضي`);
+      lastError = new Error(`Gemini ${model}: empty reply`);
     } catch (err) {
       lastError = err;
     }
   }
-  throw lastError || new Error('Gemini مش راضي يرد');
+  throw lastError || new Error('Gemini will not answer');
 }
 
 function parseResponse(raw) {
@@ -128,7 +128,7 @@ function parseResponse(raw) {
   try {
     data = JSON.parse(raw);
   } catch {
-    throw new Error('Gemini رد مش JSON');
+    throw new Error('Gemini returned something that is not JSON');
   }
   const cand = data?.candidates?.[0];
   const text = (cand?.content?.parts || [])
@@ -137,23 +137,23 @@ function parseResponse(raw) {
     .join('');
   const parsed = parseJsonLoose(text);
   if (!parsed) {
-    throw new Error(`رد الموديل مش JSON (${cand?.finishReason || '?'}): ${text.slice(0, 200)}`);
+    throw new Error(`The model reply is not JSON (${cand?.finishReason || '?'}): ${text.slice(0, 200)}`);
   }
   return parsed;
 }
 
-// ---------- التفريغ ----------
+// ---------- Transcription ----------
 
-const TRANSCRIBE_SYSTEM = `انت بتفرّغ تسجيل اجتماع لناس قاعدة في نفس الأوضة. الاجتماع ممكن يكون بالعامية المصرية أو بالعربي الفصيح أو بالإنجليزي أو بالصيني (ماندرين)، وممكن اللغة تتغير جوه الاجتماع.
-مهمتك: تكتب كل اللي اتقال بالحرف **بنفس لغته الأصلية** (مفيش ترجمة في الخطوة دي)، وتنسب كل جملة للمتحدث اللي قالها.
+const TRANSCRIBE_SYSTEM = `You transcribe a meeting recording of people sitting in the same room. The meeting may be in Egyptian Arabic, formal Arabic, English or Chinese (Mandarin), and the language can change inside the meeting.
+Your job: write everything that was said word for word **in its own original language** (no translation in this step), and attribute each sentence to the speaker who said it.
 
-قواعد لازم تلتزم بيها:
-- استخدم نفس اسم المتحدث لنفس الصوت على طول التسجيل: S1, S2, S3...
-- لو فيه أصوات كتير، متعملش أكتر من ٦ متحدثين إلا لو واضح إن فيه أكتر.
-- جملة قصيرة مش متأكد مين قالها: خليها على آخر متحدث سمعته.
-- كلام مش مفهوم: اكتب [غير مفهوم] بدل ما تخمّن.
-- من غير ترجمة ومن غير شرح ومن غير تعليق على التسجيل.
-- متلخّصش ومتختصرش: التفريغ لازم يغطي كل الكلام.`;
+Rules you must follow:
+- Use the same speaker name for the same voice across the whole recording: S1, S2, S3...
+- If there are many voices, do not create more than 6 speakers unless it is clearly more.
+- A short sentence where you are unsure who said it: keep it with the last speaker you heard.
+- Unclear speech: write [unclear] instead of guessing.
+- No translation, no explanation and no commentary on the recording.
+- Do not summarise or shorten: the transcript must cover everything said.`;
 
 function normalizeSpeaker(value, fallback) {
   const text = String(value || '').trim().toUpperCase();
@@ -165,35 +165,35 @@ function normalizeSpeaker(value, fallback) {
 
 async function transcribeChunk({ audio, mimeType, knownVoices }) {
   const guide = knownVoices.length
-    ? `المتحدثين المعروفين لحد دلوقتي في الاجتماع:\n${JSON.stringify(knownVoices)}\nلو سمعت نفس الأصوات دي استخدم نفس الأسماء، وأي صوت جديد اعمله S${knownVoices.length + 1} أو اللي بعده.`
-    : 'دي بداية الاجتماع، ابدأ الترقيم من S1.';
+    ? `Speakers known so far in this meeting:\n${JSON.stringify(knownVoices)}\nIf you hear these same voices use the same names, and give any new voice S${knownVoices.length + 1} or the next number.`
+    : 'This is the start of the meeting, start numbering from S1.';
   const parts = [
     { inlineData: { mimeType: mimeType || 'audio/webm', data: audio.toString('base64') } },
     {
       text: `${guide}
 
-رجّع JSON بس بالشكل ده بالظبط:
-{"lang":"ar|en|zh|other","segments":[{"start":0.0,"end":3.4,"speaker":"S1","text":"الجملة زي ما اتقالت بلغتها"}],"voices":[{"speaker":"S1","gender":"male|female","desc":"وصف قصير للصوت (رجولي/ست، عميق/خفيف، بطيء/سريع)"}]}
-lang هي لغة الكلام الأساسية في الجزء ده. الوقت بالثواني من أول الجزء. لو الجزء فاضي أو مفيش كلام مفهوم رجّع {"lang":"ar","segments":[],"voices":[]}.`,
+Return JSON only, in exactly this shape:
+{"lang":"ar|en|zh|other","segments":[{"start":0.0,"end":3.4,"speaker":"S1","text":"the sentence as it was said, in its own language"}],"voices":[{"speaker":"S1","gender":"male|female","desc":"a short description of the voice (male/female, deep/light, slow/fast)"}]}
+lang is the main spoken language in this chunk. Time is in seconds from the start of the chunk. If the chunk is empty or has no understandable speech, return {"lang":"ar","segments":[],"voices":[]}.`,
     },
   ];
   let data = await geminiJson({ system: TRANSCRIBE_SYSTEM, parts, maxOutputTokens: 16384 });
   let rawSegments = Array.isArray(data.segments) ? data.segments : [];
   const usable = rawSegments.some((item) => String(item?.text || '').trim());
   if (!usable) {
-    // الموديل ساعات بيرجع سطور فاضية (text: null). محاولة تانية بطلب أوضح
-    // بدل ما الجزء كله يضيع.
+    // The model sometimes returns empty lines (text: null). A second attempt with a clearer request
+    // instead of losing the whole chunk.
     const retryParts = [
       parts[0],
-      { text: `${guide}\n\nمهم: لازم تكتب نص كل جملة في الحقل text. ممنوع ترجع text فاضي.\n\nرجّع JSON بس بالشكل ده:\n{"segments":[{"start":0.0,"end":3.4,"speaker":"S1","text":"الجملة زي ما اتقالت"}],"voices":[{"speaker":"S1","gender":"male|female","desc":"وصف قصير للصوت"}]}` },
+      { text: `${guide}\n\nImportant: you must write the text of every sentence in the text field. Never return an empty text.\n\nReturn JSON only in this shape:\n{"segments":[{"start":0.0,"end":3.4,"speaker":"S1","text":"the sentence as it was said"}],"voices":[{"speaker":"S1","gender":"male|female","desc":"a short description of the voice"}]}` },
     ];
     data = await geminiJson({ system: TRANSCRIBE_SYSTEM, parts: retryParts, maxOutputTokens: 16384 });
     rawSegments = Array.isArray(data.segments) ? data.segments : [];
     const stillEmpty = !rawSegments.some((item) => String(item?.text || '').trim());
     if (stillEmpty) {
-      // خطة أخيرة: تفريغ نصي عادي. بنخسر فصل المتحدثين في الجزء ده بس،
-      // وأحسن من إن الجزء كله يضيع.
-      const plain = await geminiText({ system: TRANSCRIBE_SYSTEM, parts: [parts[0], { text: 'فرّغ التسجيل ده نص عادي، كل جملة في سطر، من غير أي JSON.' }] });
+      // Last resort: a plain text transcript. We lose speaker separation in this chunk only,
+      // and that is better than losing the whole chunk.
+      const plain = await geminiText({ system: TRANSCRIBE_SYSTEM, parts: [parts[0], { text: 'Transcribe this recording as plain text, one sentence per line, with no JSON.' }] });
       logger.warn('meeting chunk used plain transcript fallback', {
         source: 'meetings.transcribe',
         chars: plain.length,
@@ -231,18 +231,18 @@ lang هي لغة الكلام الأساسية في الجزء ده. الوقت 
   return { segments, voices, lang };
 }
 
-// ترجمة عربية للتفريغ: بنعملها مرة واحدة لكل جزء مش عربي، وبنخزّن الترجمة
-// جنب النص الأصلي في نفس السطر عشان الصفحة تعرض الاتنين.
-const TRANSLATE_SYSTEM = `انت بتترجم تفريغ اجتماع للعربي المصري المبسط.
-المطلوب: ترجمة أمينة سطر بسطر زي ما اتقال، من غير تلخيص ومن غير شرح ومن غير إضافة.
-الأرقام والأسماء والمصطلحات تتكتب زي ما هي، ولو فيه مصطلح تقني سايبه إنجليزي بين قوسين.`;
+// Translation of the transcript: done once for every chunk that is not English, and stored
+// next to the original text on the same line so the page can show both.
+const TRANSLATE_SYSTEM = `You translate a meeting transcript into clear English.
+Requirement: a faithful line-by-line translation of what was said, with no summary, no explanation and no additions.
+Numbers, names and terms are written as they are, and a technical term may stay in its original language in brackets.`;
 
 async function translateSegments(segments) {
   if (!segments.length) return segments;
   const numbered = segments.map((seg, i) => `${i + 1}. ${seg.text}`).join('\n');
   const data = await geminiJson({
     system: TRANSLATE_SYSTEM,
-    parts: [{ text: `ترجم السطور دي للعربي المصري، ورجّع JSON بس بالشكل ده:\n{"lines":[{"i":1,"ar":"الترجمة"}]}\n\n${numbered}` }],
+    parts: [{ text: `ترجم السطور دي للعربي المصري، وReturn JSON only in this shape:\n{"lines":[{"i":1,"ar":"the translation"}]}\n\n${numbered}` }],
     maxOutputTokens: 16384,
   });
   const map = new Map((Array.isArray(data.lines) ? data.lines : []).map((line) => [Number(line.i), String(line.ar || '').trim()]));
@@ -250,15 +250,15 @@ async function translateSegments(segments) {
 }
 
 
-// ---------- السكوت الطويل ----------
+// ---------- Long silences ----------
 
-// بنكشف فترات السكوت اللي أطول من ٢٠ ثانية، وبنشيلها قبل التفريغ عشان
-// استراحة قهوة ما تتحولش لساعة صوت ميت. اللي بيتشال بيتسجل عشان نعرضه في النص.
+// We detect silences longer than 20 seconds and cut them before transcription so a
+// coffee break does not become an hour of dead audio. What is removed is recorded so we can show it in the text.
 const SILENCE_DB = -32;
 const SILENCE_MIN = 20;
 
-// مدة الصوت الفعلية — بنستخدمها عشان نقيّد بيها تواقيت الموديل، لأن الموديل
-// ساعات بيرجّع نهاية أطول من الملف نفسه (خصوصًا لو فيه سكوت طويل).
+// The real audio duration - used to clamp the model timings, because the model
+// sometimes returns an end beyond the file itself (especially with long silences).
 async function probeDuration(filePath) {
   try {
     const { stderr } = await run(ffmpegPath, ['-hide_banner', '-i', filePath, '-f', 'null', '-'], { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 });
@@ -296,7 +296,7 @@ async function detectSilence(filePath) {
   }
 }
 
-// بنعمل ملف جديد فيه الكلام بس، وبنرجّع مكان كل سكوت في الملف المقصوص.
+// We build a new file with the speech only, and return where each silence sits in the trimmed file.
 async function trimSilence(filePath, gaps, outPath) {
   if (!gaps.length) return null;
   const probe = await run(ffmpegPath, ['-hide_banner', '-i', filePath, '-f', 'null', '-'], { maxBuffer: 4 * 1024 * 1024 }).catch(() => null);
@@ -313,7 +313,7 @@ async function trimSilence(filePath, gaps, outPath) {
   const filters = keeps.map(([a, b], i) => `[0:a]atrim=start=${a.toFixed(2)}:end=${b.toFixed(2)},asetpts=PTS-STARTPTS[a${i}]`).join(';');
   const concat = keeps.map((_, i) => `[a${i}]`).join('') + `concat=n=${keeps.length}:v=0:a=1[out]`;
   await run(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', filePath, '-filter_complex', `${filters};${concat}`, '-map', '[out]', '-ac', '1', '-ar', '16000', '-b:a', '32k', outPath], { timeout: 300_000 });
-  // مكان كل سكوت في الملف المقصوص = مجموع الكلام اللي قبله
+  // Position of each silence in the trimmed file = the total speech before it
   const markers = [];
   let removed = 0;
   for (const gap of gaps) {
@@ -324,10 +324,10 @@ async function trimSilence(filePath, gaps, outPath) {
   return { markers, removed };
 }
 
-// ---------- الأجزاء والمعالجة ----------
+// ---------- Chunks and processing ----------
 
-// عنوان افتراضي فيه التاريخ والوقت: المالك مش هيكتب عنوان (كل حاجة أوتوماتيك)،
-// فمن غير كده كل الاجتماعات هتبقى بنفس الاسم في القايمة.
+// A default title with the date and time: the owner will not type a title (everything is automatic),
+// so without it every meeting would have the same name in the list.
 function defaultTitle() {
   try {
     const stamp = new Intl.DateTimeFormat('ar-EG', {
@@ -337,9 +337,9 @@ function defaultTitle() {
       hour: '2-digit',
       minute: '2-digit',
     }).format(new Date());
-    return `اجتماع ${stamp}`;
+    return `Meeting ${stamp}`;
   } catch {
-    return `اجتماع ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
+    return `Meeting ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`;
   }
 }
 
@@ -375,8 +375,8 @@ export async function meetingSpeakers(meetingId) {
   return rows;
 }
 
-// أسماء آخر اجتماع اتسمّى فيه المتحدثين — عشان الاجتماع الجاي يقدر يعرضها
-// كاقتراح بضغطة واحدة (الترتيب تخمين، والمستخدم بيأكده).
+// The speaker names from the last meeting where they were set - so the next meeting can offer them
+// as a one-tap suggestion (the order is a guess and the user confirms it).
 export async function lastSpeakerNames(userId, excludeMeetingId) {
   const { rows } = await query(
     `SELECT s.label, s.name FROM meeting_speakers s
@@ -412,9 +412,9 @@ async function knownVoicesFor(meetingId) {
 
 export async function addChunk(meetingId, idx, buffer, mimeType) {
   const n = Number(idx) || 0;
-  if (!Number.isFinite(n) || n < 1 || n > MAX_CHUNKS) throw new Error('رقم الجزء غلط');
-  if (!buffer || !buffer.length) throw new Error('الجزء فاضي');
-  if (buffer.length > MAX_CHUNK_BYTES) throw new Error('الجزء أكبر من الحد');
+  if (!Number.isFinite(n) || n < 1 || n > MAX_CHUNKS) throw new Error('The chunk number is wrong');
+  if (!buffer || !buffer.length) throw new Error('The chunk is empty');
+  if (buffer.length > MAX_CHUNK_BYTES) throw new Error('The chunk is larger than the limit');
   await fs.mkdir(dirFor(meetingId), { recursive: true });
   const file = fileFor(meetingId, n);
   await fs.writeFile(file, buffer);
@@ -435,8 +435,8 @@ export async function addChunk(meetingId, idx, buffer, mimeType) {
   return n;
 }
 
-// ملف تسجيل كامل (من ريكوردر التليفون مثلاً): بنقسّمه بمحلياً لـ١٠ دقايق،
-// وبعدها كل جزء بيمشي في نفس المسار. ffmpeg جاي مع الحزمة فمفيش أي تركيب.
+// A full recording file (from a phone recorder, for example): we split it locally into 10-minute parts,
+// and then each part follows the same path. ffmpeg ships with the package, so there is nothing to install.
 export async function addUpload(meetingId, sourcePath) {
   await fs.mkdir(dirFor(meetingId), { recursive: true });
   const pattern = path.join(dirFor(meetingId), 'seg-%03d.mp3');
@@ -448,11 +448,11 @@ export async function addUpload(meetingId, sourcePath) {
       { timeout: 600_000, maxBuffer: 8 * 1024 * 1024 },
     );
   } catch (err) {
-    throw new Error(`مش قادر أقرا الملف الصوتي ده (${String(err.message || err).slice(0, 120)})`);
+    throw new Error(`I cannot read this audio file (${String(err.message || err).slice(0, 120)})`);
   }
   const names = (await fs.readdir(dirFor(meetingId))).filter((f) => /^seg-\d+\.mp3$/.test(f)).sort();
-  if (!names.length) throw new Error('مفيش صوت في الملف');
-  if (names.length > MAX_CHUNKS) throw new Error('التسجيل أطول من الحد المسموح');
+  if (!names.length) throw new Error('There is no audio in the file');
+  if (names.length > MAX_CHUNKS) throw new Error('The recording is longer than the allowed limit');
   const existing = await query('SELECT coalesce(max(idx), 0) AS max FROM meeting_chunks WHERE meeting_id = $1', [meetingId]);
   let idx = Number(existing.rows[0].max) || 0;
   for (const name of names) {
@@ -487,8 +487,8 @@ export async function finishRecording(meetingId) {
   kick();
 }
 
-// أخطاء مؤقتة (الموديل مضغوط أو الحد المجاني اتعدى): الجزء بيتأجل ويتعاد
-// بعد شوية بدل ما يتحسب فشل نهائي.
+// Temporary errors (the model is loaded or the free quota is used up): the chunk is deferred and retried
+// a little later instead of being counted as a permanent failure.
 function isTransient(err) {
   const text = String(err?.message || err || '');
   return /\b(429|500|502|503|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(text);
@@ -500,12 +500,12 @@ async function processChunk(row) {
     try {
       buffer = await fs.readFile(row.file_path);
     } catch {
-      throw new Error('ملف الصوت مش موجود (السيرفر اتعمله إعادة تشغيل)');
+      throw new Error('The audio file is gone (the server was restarted)');
     }
     const known = await knownVoicesFor(row.meeting_id);
     const { rows: meetingRows } = await query('SELECT trim_silence FROM meetings WHERE id = $1', [row.meeting_id]);
     const trimEnabled = meetingRows[0] ? meetingRows[0].trim_silence !== false : true;
-    // قص السكوت اختياري. لما يكون مقفول، الجزء بيروح للموديل زي ما هو.
+    // Silence trimming is optional. When it is off, the chunk goes to the model as it is.
     let audio = buffer;
     let gaps = [];
     if (trimEnabled && buffer.length > 200 * 1024) {
@@ -529,7 +529,7 @@ async function processChunk(row) {
       mimeType: gaps.length ? 'audio/mpeg' : row.mime,
       knownVoices: known,
     });
-    // مدة الصوت اللي رايح للموديل فعلاً (المقصوص أو الأصلي)
+    // The audio duration actually sent to the model (trimmed or original)
     let audioDuration = null;
     try {
       const tmp = `${row.file_path}.dur.mp3`;
@@ -555,8 +555,8 @@ async function processChunk(row) {
       `UPDATE meetings SET lang = coalesce(lang, $2), updated_at = now() WHERE id = $1`,
       [row.meeting_id, lang],
     );
-    // الصوت الأصلي بنسيبه (لحد ما يتمسح بالتنضيف الدوري) عشان المستخدم يقدر
-    // يرجعله ويعيد المعالجة من غير قص. مفيش حاجة بتتمسح بعد التفريغ.
+    // We keep the original audio (until the periodic cleanup removes it) so the user can
+    // go back to it and reprocess without trimming. Nothing is deleted after transcription.
     await saveVoices(row.meeting_id, voices);
     logger.info('meeting chunk transcribed', {
       source: 'meetings.transcribe',
@@ -584,7 +584,7 @@ async function processChunk(row) {
   return {};
 }
 
-// بنجمّع أوصاف الأصوات من كل الأجزاء في جدول المتحدثين.
+// We collect the voice descriptions from every chunk into the speakers table.
 async function saveVoices(meetingId, voices) {
   for (const voice of voices) {
     await query(
@@ -597,7 +597,7 @@ async function saveVoices(meetingId, voices) {
   }
 }
 
-// ---------- التجميع والتحليل ----------
+// ---------- Assembly and analysis ----------
 
 export function speakerName(speakers, label) {
   const row = speakers.find((s) => s.label === label);
@@ -616,7 +616,7 @@ export async function buildTranscript(meetingId) {
     let lastEnd = 0;
     for (const seg of segments) {
       const name = speakerName(speakers, seg.speaker);
-      // سكوت اتشال: بنحط علامة في مكانه في التفريغ
+      // A silence was removed: we put a marker where it was in the transcript
       while (gapIndex < gaps.length && Number(seg.start) >= Number(gaps[gapIndex].at)) {
         lines.push({ kind: 'gap', sec: Number(gaps[gapIndex].sec) || 0, at: Math.round(offset) });
         gapIndex += 1;
@@ -634,11 +634,11 @@ export async function buildTranscript(meetingId) {
       lines.push({ kind: 'gap', sec: Number(gaps[gapIndex].sec) || 0, at: Math.round(offset) });
       gapIndex += 1;
     }
-    // تواقيت الموديل بتتقيّد بمدة الصوت الحقيقية للجزء
+    // The model timings are clamped to the real audio duration of the chunk
     const cap = Number(chunk.duration_sec) || 0;
     offset += cap ? Math.min(lastEnd, cap) : lastEnd;
     duration = offset;
-    offset += 2; // فاصل بسيط بين الأجزاء
+    offset += 2; // a small gap between chunks
   }
   return { lines, duration, chunks, speakers };
 }
@@ -663,12 +663,12 @@ async function finalizeMeeting(meetingId) {
       meetingId,
       Math.round(duration),
       (await meetingChunks(meetingId)).length,
-      failed.rows[0].n ? `فيه ${failed.rows[0].n} جزء مش اتفرّغ` : null,
+      failed.rows[0].n ? `${failed.rows[0].n} chunks were not transcribed` : null,
       Number(gapRows[0]?.gap) || 0,
     ],
   );
   if (!lines.length) {
-    await query("UPDATE meetings SET status = 'failed', error = 'مفيش كلام مفهوم في التسجيل', updated_at = now() WHERE id = $1", [meetingId]);
+    await query("UPDATE meetings SET status = 'failed', error = 'no understandable speech in the recording', updated_at = now() WHERE id = $1", [meetingId]);
     return;
   }
   logger.info('meeting finalized', { source: 'meetings.finalize', meeting_id: meetingId, lines: lines.length, speakers: speakers.length });
@@ -717,7 +717,7 @@ function transcriptText(lines, speakers) {
 async function analyzeMeeting(meetingId) {
   const { lines, speakers } = await buildTranscript(meetingId);
   if (!lines.length) {
-    await query("UPDATE meetings SET status = 'failed', error = 'مفيش كلام مفهوم في التسجيل', updated_at = now() WHERE id = $1", [meetingId]);
+    await query("UPDATE meetings SET status = 'failed', error = 'no understandable speech in the recording', updated_at = now() WHERE id = $1", [meetingId]);
     return;
   }
   const text = transcriptText(lines, speakers);
@@ -732,7 +732,7 @@ ${JSON.stringify(who)}
 ${text.slice(0, 120000)}
 """
 
-رجّع JSON بس بالشكل ده:
+Return JSON only in this shape:
 {
  "summary": "ملخص من ٤ لـ٨ سطور: الموضوع، اللي اتقرر، واللي مفتوح",
  "points": [
@@ -995,6 +995,3 @@ export async function resumeOnBoot() {
   pruneAudio().catch(() => {});
   kick();
 }
-
-
-
