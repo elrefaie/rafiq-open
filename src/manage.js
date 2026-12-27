@@ -1,6 +1,6 @@
-// إدارة بيانات المستخدم: تذكيرات وملاحظات. كل دالة بتاخد userId وبتفلتر عليه
-// في نفس الاستعلام، فحتى لو الـid جاي غلط من الموديل مفيش طريقة توصل لبيانات
-// مستخدم تاني. الحذف والإلغاء بيتنفذوا هنا بس بعد ما المستخدم يدوس تأكيد.
+// Managing the user's data: reminders and notes. Every function takes a userId and filters on it
+// in the same query, so even if the model sends a wrong id there is no way to reach another user's
+// data. Deleting and cancelling happen here only after the user presses confirm.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -49,13 +49,13 @@ export async function findNote(userId, id) {
 
 export async function editReminder(userId, id, { text = null, when = null, tz = config.timezone } = {}) {
   const current = await findReminder(userId, id);
-  if (!current) return { ok: false, error: 'مفيش تذكير بالرقم ده عندك.' };
-  if (current.status !== 'pending') return { ok: false, error: 'التذكير ده مش منتظر أصلًا.' };
+  if (!current) return { ok: false, error: 'There is no reminder with that id on your account.' };
+  if (current.status !== 'pending') return { ok: false, error: 'That reminder is not pending anyway.' };
 
   let due = current.due_at;
   if (when) {
     const parsed = parseWhen(when, { tz });
-    if (!parsed.ok) return { ok: false, error: `مش قادر أفهم الوقت "${when}". ${parsed.error}` };
+    if (!parsed.ok) return { ok: false, error: `Cannot understand the time "${when}". ${parsed.error}` };
     due = parsed.due;
   }
   const newText = text ? String(text).trim() : current.text;
@@ -65,7 +65,7 @@ export async function editReminder(userId, id, { text = null, when = null, tz = 
       RETURNING id, text, due_at`,
     [newText, due, id, userId],
   );
-  if (!rows.length) return { ok: false, error: 'التذكير اتغيّر قبل كده.' };
+  if (!rows.length) return { ok: false, error: 'That reminder was already changed.' };
   return {
     ok: true,
     reminder: rows[0],
@@ -75,7 +75,7 @@ export async function editReminder(userId, id, { text = null, when = null, tz = 
 
 export async function editNote(userId, id, { title = null, body = null, tags = null } = {}) {
   const current = await findNote(userId, id);
-  if (!current) return { ok: false, error: 'مفيش ملاحظة بالرقم ده عندك.' };
+  if (!current) return { ok: false, error: 'There is no note with that id on your account.' };
   const { rows } = await query(
     `UPDATE notes
         SET title = $1, body = $2, tags = $3, updated_at = now()
@@ -86,8 +86,8 @@ export async function editNote(userId, id, { title = null, body = null, tags = n
   return { ok: true, note: rows[0] };
 }
 
-// الإلغاء مش حذف: التذكير بيفضل في الداتابيز بحالة canceled، فلو المستخدم
-// غلط يقدر يتأكد إنه كان موجود وإيه اللي حصل فيه.
+// Cancelling is not deleting: the reminder stays in the database with status canceled, so if the
+// user made a mistake they can confirm it existed and what happened to it.
 export async function cancelReminder(userId, id) {
   const { rows } = await query(
     `UPDATE reminders SET status = 'canceled'
@@ -112,22 +112,22 @@ export async function deleteNote(userId, id) {
 export function formatManageList({ reminders = [], notes = [], tz = config.timezone } = {}) {
   const lines = [];
   if (reminders.length) {
-    lines.push('⏰ التذكيرات المنتظرة:');
+    lines.push('⏰ Pending reminders:');
     for (const row of reminders) {
       lines.push(`• [${row.id}] ${row.text} — ${formatLocalFull(new Date(row.due_at), tz)}`);
     }
   } else {
-    lines.push('⏰ مفيش تذكيرات منتظرة.');
+    lines.push('⏰ No pending reminders.');
   }
   lines.push('');
   if (notes.length) {
-    lines.push('📝 آخر الملاحظات:');
+    lines.push('📝 Latest notes:');
     for (const row of notes) {
       const first = String(row.body || '').split('\n')[0].slice(0, 60);
       lines.push(`• [${row.id}] ${row.title}${first && first !== row.title ? ` — ${first}` : ''}`);
     }
   } else {
-    lines.push('📝 مفيش ملاحظات.');
+    lines.push('📝 No notes.');
   }
   return lines.join('\n');
 }
