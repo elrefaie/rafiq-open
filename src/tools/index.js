@@ -1,4 +1,4 @@
-// الأدوات الثلاثة للنسخة الأولى. كل أداة ليها schema واضح للموديل.
+// The tool set. Every tool has a clear schema for the model.
 import { logger } from '../logger.js';
 import { setReminder } from './reminders.js';
 import { notesTool } from './notes.js';
@@ -34,10 +34,10 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'وصف الصورة بالتفصيل' },
-        width: { type: 'integer', description: 'العرض بالبكسل (256-1536)' },
-        height: { type: 'integer', description: 'الطول بالبكسل (256-1536)' },
-        caption: { type: 'string', description: 'تعليق قصير يتبعت مع الصورة' },
+        prompt: { type: 'string', description: 'a detailed description of the image' },
+        width: { type: 'integer', description: 'width in pixels (256-1536)' },
+        height: { type: 'integer', description: 'height in pixels (256-1536)' },
+        caption: { type: 'string', description: 'a short caption sent with the image' },
       },
       required: ['prompt'],
     },
@@ -49,8 +49,8 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'وصف التعديل المطلوب بالتفصيل، مع الحفاظ على شكل الشخص' },
-        caption: { type: 'string', description: 'تعليق قصير يتبعت مع الصورة' },
+        prompt: { type: 'string', description: 'a detailed description of the edit wanted, keeping the person appearance' },
+        caption: { type: 'string', description: 'a short caption sent with the image' },
       },
       required: ['prompt'],
     },
@@ -62,9 +62,9 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'اسم الملف بامتداده، مثال notes.md' },
-        content: { type: 'string', description: 'محتوى الملف لو نصي (txt/md/csv/json)' },
-        path: { type: 'string', description: 'مسار ملف موجود جوه مجلد الملفات المؤقت' },
+        name: { type: 'string', description: 'the file name with its extension, for example notes.md' },
+        content: { type: 'string', description: 'the file content when it is text (txt/md/csv/json)' },
+        path: { type: 'string', description: 'the path of a file inside the temporary files folder' },
       },
       required: ['name'],
     },
@@ -76,7 +76,7 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: 'النص اللي هيتقال، بالعامية المصرية، لحد ١٢٠٠ حرف' },
+        text: { type: 'string', description: 'the text to be spoken, up to 1200 characters' },
       },
       required: ['text'],
     },
@@ -91,18 +91,18 @@ const definitions = [
         action: {
           type: 'string',
           enum: ['propose', 'merge'],
-          description: 'propose (الافتراضي) لفتح PR بتعديل، merge لدمج تعديل مفتوح بعد ما التستات تعدي',
+          description: 'propose (default) opens a PR with an edit, merge merges an open edit once the tests pass',
         },
-        id: { type: 'integer', description: 'رقم التعديل المفتوح (لعملية merge)' },
-        summary: { type: 'string', description: 'وصف قصير للتعديل بالعامية' },
+        id: { type: 'integer', description: 'the open edit id (for a merge)' },
+        summary: { type: 'string', description: 'a short description of the edit' },
         files: {
           type: 'array',
-          description: 'ملف أو ملفين بالكتير، كل واحد بمساره ومحتواه الكامل بعد التعديل',
+          description: 'one file or at most two, each with its path and full content after the edit',
           items: {
             type: 'object',
             properties: {
-              path: { type: 'string', description: 'مسار الملف من جذر الريبو، مثال src/tools/notes.js' },
-              content: { type: 'string', description: 'محتوى الملف كامل بعد التعديل' },
+              path: { type: 'string', description: 'the file path from the repo root, for example src/tools/notes.js' },
+              content: { type: 'string', description: 'the full file content after the edit' },
             },
             required: ['path', 'content'],
           },
@@ -123,7 +123,7 @@ const definitions = [
           enum: ['list', 'usage', 'errors', 'suspend', 'activate', 'remove'],
           description: 'list للأعضاء، usage لاستخدام النهاردة، errors لآخر الأخطاء، suspend للإيقاف، activate للرجوع، remove للإلغاء (بيبعت زرار تأكيد)',
         },
-        id: { type: 'integer', description: 'رقم العضو من القائمة' },
+        id: { type: 'integer', description: 'the member id from the list' },
       },
       required: ['action'],
     },
@@ -138,18 +138,18 @@ const definitions = [
         action: {
           type: 'string',
           enum: ['list', 'edit', 'cancel'],
-          description: 'list للعرض، edit للتعديل، cancel للإلغاء أو الحذف (بيبعت زرار تأكيد)',
+          description: 'list to show, edit to change, cancel to cancel or delete (sends a confirm button)',
         },
         kind: {
           type: 'string',
           enum: ['reminder', 'note', 'all'],
-          description: 'نوع الحاجة: reminder أو note، وall للعرض بس',
+          description: 'the kind: reminder or note, and all to show only',
         },
-        id: { type: 'integer', description: 'رقم التذكير أو الملاحظة من القائمة' },
-        text: { type: 'string', description: 'نص التذكير الجديد' },
-        title: { type: 'string', description: 'عنوان الملاحظة الجديد' },
-        body: { type: 'string', description: 'نص الملاحظة الجديد' },
-        when: { type: 'string', description: 'وقت التذكير الجديد بصيغة طبيعية (بكرة ٩ الصبح مثلًا)' },
+        id: { type: 'integer', description: 'the reminder or note id from the list' },
+        text: { type: 'string', description: 'the new reminder text' },
+        title: { type: 'string', description: 'the new note title' },
+        body: { type: 'string', description: 'the new note body' },
+        when: { type: 'string', description: 'the new reminder time in natural language (tomorrow 9am, for example)' },
       },
       required: ['action'],
     },
@@ -161,8 +161,8 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['remember', 'forget', 'list'], description: 'remember للحفظ، forget للنسيان، list لعرض المحفوظ' },
-        fact: { type: 'string', description: 'الحقيقة بجملة واحدة واضحة، مثال: الشغل بيبدأ الساعة ٩ الصبح' },
+        action: { type: 'string', enum: ['remember', 'forget', 'list'], description: 'remember to store, forget to drop, list to show what is stored' },
+        fact: { type: 'string', description: 'the fact in one clear sentence, for example: work starts at 9am' },
       },
       required: ['action'],
     },
@@ -174,8 +174,8 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', description: 'list أو done' },
-        id: { type: 'integer', description: 'رقم الالتزام لما يقفله' },
+        action: { type: 'string', description: 'list or done' },
+        id: { type: 'integer', description: 'the commitment id to close' },
       },
       required: ['action'],
     },
@@ -187,8 +187,8 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'كلمات البحث' },
-        max_results: { type: 'integer', description: 'عدد النتائج (1-8، الافتراضي 5)' },
+        query: { type: 'string', description: 'the search words' },
+        max_results: { type: 'integer', description: 'how many results (1-8, default 5)' },
       },
       required: ['query'],
     },
@@ -200,7 +200,7 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'اللينك الكامل، مثال https://example.com/page' },
+        url: { type: 'string', description: 'the full link, for example https://example.com/page' },
       },
       required: ['url'],
     },
@@ -212,8 +212,8 @@ const definitions = [
     parameters: {
       type: 'object',
       properties: {
-        url: { type: 'string', description: 'الرابط الكامل http/https' },
-        method: { type: 'string', description: 'GET (افتراضي) أو POST' },
+        url: { type: 'string', description: 'the full http or https URL' },
+        method: { type: 'string', description: 'GET (default) or POST' },
         form: { type: 'object', description: 'حقول الفورم لما تكون POST، مثال {"username":"admin","password":"..."}' },
         submit_form: { type: 'boolean', description: 'لو true: الأداة تقرا الفورم في الصفحة وتابع الـPOST على طول بنفس الجلسة (الحقول المخفية والـchecksum بتاعت الصفحة نفسها). استخدمها لتسجيل الدخول.' },
       },
