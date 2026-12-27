@@ -1,17 +1,17 @@
-// حصص الاستخدام: عدّاد يومي لكل مستخدم في الداتابيز (مش في الميموري) عشان
-// يفضل صح بعد أي إعادة تشغيل أو نشر. المالك معفى من الحصص، والحدود بتتظبط من
-// متغيرات البيئة. الحصة اليوم بتتحسب بتوقيت المستخدم نفسه.
+// Usage quotas: a daily counter per user in the database (not in memory) so it stays correct after
+// any restart or deploy. The owner is exempt from quotas, and the limits come from environment
+// variables. The daily quota is counted in the user's own timezone.
 import { config } from './config.js';
 import { query } from './db.js';
 
 export const USAGE_KINDS = ['messages', 'searches', 'images', 'videos', 'image_edits'];
 
 const LABELS = {
-  messages: 'الرسايل',
-  searches: 'البحث',
-  images: 'الصور',
-  image_edits: 'تعديل الصور',
-  videos: 'الفيديو',
+  messages: 'messages',
+  searches: 'searches',
+  images: 'images',
+  image_edits: 'image edits',
+  videos: 'videos',
 };
 
 export function limitFor(kind, user) {
@@ -42,7 +42,7 @@ export async function recordUsage(userId, kind, tz = config.timezone) {
   return rows[0] || null;
 }
 
-// allowed=false معناها إن الحصة خلصت، والرسالة جاهزة تتبعت للمستخدم زي ما هي.
+// allowed=false means the quota is used up, and the message is ready to send to the user as it is.
 export async function checkQuota(user, kind, tz = config.timezone) {
   const limit = limitFor(kind, user);
   if (limit === Infinity) return { allowed: true, used: null, limit: null };
@@ -54,10 +54,10 @@ export async function checkQuota(user, kind, tz = config.timezone) {
 
 export function quotaMessage(kind, limit) {
   const label = LABELS[kind] || kind;
-  return `خلص حد ${label} النهاردة (${limit}). الحد بيرجع تاني بكرة، ولو محتاج أكتر كلم المالك.`;
+  return `Today's ${label} limit is used up (${limit}). The limit comes back tomorrow, and if you need more, ask the owner.`;
 }
 
-// للمالك: استخدام كل المستخدمين النهاردة.
+// For the owner: every user's usage today.
 export async function usageReport(tz = config.timezone) {
   const { rows } = await query(
     `SELECT u.id, u.display_name, u.role, u.status,
