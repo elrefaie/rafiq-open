@@ -1,15 +1,15 @@
-// حلقة التطوير المستمرة: رفيق بيختار تحسين واحد صغير، بيعمله على فرع rafiq/،
-// بيشغّل بوابة التستات، وبيدمجه بس لو التستات نجحت، وبعدها بيكمّل للي بعده.
-// قبل الدمج بيسجّل خط أساس (أخطاء ٢٤ ساعة + نسبة الرسائل اللي ملهاش رد)، وبعد
-// النشر بيقارن؛ لو الحالة اتدهورت بيرجّع التحسين تلقائيًا ويكمّل.
+// The continuous development loop: Rafiq picks one small improvement, makes it on a rafiq/ branch,
+// runs the test gate, merges only if the tests passed, and then moves on to the next one.
+// Before merging it records a baseline (24 hours of errors plus the share of messages left unanswered), and after
+// the deploy it compares; if the state got worse it reverts the improvement automatically and carries on.
 //
-// الأفكار مش قايمة ثابتة بتتلف: فيه backlog بيكبر من دليل حقيقي في الداتا
-// (فشل أدوات، أسئلة متكررة)، وكل فكرة معاها دليلها ودرجة أثرها، والحلقة
-// بتاخد الأعلى أثر. لو مفيش دليل جديد بترجع فاضية بدل ما تعيد القديم.
+// The ideas are not a fixed list that repeats: there is a backlog that grows from real evidence in the data
+// (failed tools, repeated questions), every idea carries its evidence and an impact score, and the loop
+// takes the highest impact. When there is no new evidence it returns empty instead of repeating the old.
 //
-// التغيير واحد في المرة، والملفات الخطرة (أمان/جلسات/إعدادات/فلوس/الحزم)
-// ممنوعة في selfedit.js نفسه، مش هنا. الموديل بيكتب "بقعة" صغيرة (find/replace)
-// والكود بيتحقق إنها موجودة مرة واحدة قبل ما يعمل أي فرع.
+// One change at a time, and the dangerous files (security, sessions, settings, money, packages)
+// are forbidden in selfedit.js itself, not here. The model writes a small patch (find and replace)
+// and the code checks it appears exactly once before creating any branch.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -20,55 +20,55 @@ import { checkPath, mergeEdit, proposeChange } from './selfedit.js';
 import { dayKey, partsInTz } from './time.js';
 import { healthAfterDeploy } from './selfedit.js';
 
-// أفكار البداية: كل واحدة تحسين صغير ومحدد في ملف مسموح. بتتحط في الـbacklog
-// مرة واحدة كأفكار منخفضة الأثر، وبعد ما تتعمل بتتقفل ومش بترجع تاني.
+// Starter ideas: each one a small, specific improvement in an allowed file. They go into the backlog
+// once as low-impact ideas, and once done they are closed and do not come back.
 export const IDEAS = [
   {
     key: 'chat-placeholder',
-    title: 'نص خانة الكتابة في المحادثة يقول إيه اللي ينفع تكتبه',
+    title: 'The chat input placeholder should say what can be typed',
     path: 'src/web/i18n.js',
     instruction:
-      'حسّن قيمة chat_placeholder في العربي والإنجليزي: لازم تقول للمستخدم إنه يقدر يكتب أي حاجة (تذكير، ملاحظة، سؤال، مصروف) في سطر قصير. متغيّرش أي مفتاح تاني.',
+      'Improve the chat_placeholder value: it must tell the user they can type anything (a reminder, a note, a question, an expense) in one short line. Do not change any other key.',
   },
   {
     key: 'chat-empty',
-    title: 'الحالة الفاضية في المحادثة تشرح إيه اللي رفيق بيعمله',
+    title: 'The empty chat state should explain what Rafiq does',
     path: 'src/web/i18n.js',
     instruction:
-      'حسّن chat_empty في العربي والإنجليزي: جملة واحدة قصيرة تقول إنه يبدأ بأي طلب، مع مثال واحد (تذكير بكرة الصبح، أو مصروف النهاردة). متغيّرش أي مفتاح تاني.',
+      'Improve chat_empty: one short sentence saying they can start with any request, with a single example (a reminder for tomorrow morning, or an expense from today). Do not change any other key.',
   },
   {
     key: 'notes-empty',
-    title: 'الحالة الفاضية في الملاحظات تدّي مثال',
+    title: 'The empty notes state should give an example',
     path: 'src/web/i18n.js',
     instruction:
-      'حسّن notes_empty في العربي والإنجليزي: جملة قصيرة فيها مثال لملاحظة مفيدة (زي خامات المصنع أو فكرة مشروع). متغيّرش أي مفتاح تاني.',
+      'Improve notes_empty: a short sentence with an example of a useful note (a supplier list, or a project idea). Do not change any other key.',
   },
   {
     key: 'reminders-empty',
-    title: 'الحالة الفاضية في التذكيرات تدّي مثال واضح',
+    title: 'The empty reminders state should give a clear example',
     path: 'src/web/i18n.js',
     instruction:
-      'حسّن reminders_empty في العربي والإنجليزي: جملة قصيرة فيها مثال تذكير بوقت (زي «فكرني بكرة ٨ الصبح بمكالمة المصنع»). متغيّرش أي مفتاح تاني.',
+      'Improve reminders_empty: a short sentence with a timed reminder example (remind me tomorrow at 8am to call the supplier). Do not change any other key.',
   },
   {
     key: 'thread-gap',
-    title: 'مسافة أوسع بين فقاعات المحادثة على الموبايل',
+    title: 'More space between chat bubbles on mobile',
     path: 'src/web/static/rafiq.css',
     instruction:
-      'زوّد المسافة بين فقاعات المحادثة شوية على الموبايل بس (جوه @media (max-width: 40rem)) عشان القراية تبقى أريح: ضيف قاعدة .thread { gap: var(--s-4); } في بلوك الموبايل. متغيّرش أي حاجة تانية.',
+      'Increase the gap between chat bubbles a little on mobile only (inside @media (max-width: 40rem)) so reading is easier: add a .thread { gap: var(--s-4); } rule in the mobile block. Do not change anything else.',
   },
   {
     key: 'focus-ring',
-    title: 'حدّ واضح للعنصر اللي عليه التركيز في الفورم',
+    title: 'A clear focus ring on form controls',
     path: 'src/web/static/rafiq.css',
     instruction:
-      'حسّن حدّ التركيز على الأزرار: ضيف قاعدة button:focus-visible بحدّ ظاهر بلون الهوية (outline: 3px solid var(--brand-400); outline-offset: 2px) عشان اللي بيستخدم الكيبورد يشوف مكانه. متغيّرش أي حاجة تانية.',
+      'Improve the focus ring on buttons: add a button:focus-visible rule with a visible brand-colored ring (outline: 3px solid var(--brand-400); outline-offset: 2px) so keyboard users can see where they are. Do not change anything else.',
   },
 ];
 
-// اسم الأداة → الملف اللي بيعيش فيه كودها. الفكرة من فشل أداة لازم تروح
-// للملف الصح، ولو الأداة مش معروفة هنا بنسيبها (مش بنخمّن مسار).
+// Tool name -> the file its code lives in. An idea from a failed tool must go
+// to the right file, and when a tool is unknown here we leave it alone (we do not guess a path).
 const TOOL_FILES = {
   edit_photo: 'src/tools/image-edit.js',
   make_image: 'src/tools/images.js',
@@ -96,7 +96,7 @@ async function setSetting(key, value) {
   );
 }
 
-// الأفكار بتتلف بالترتيب. لو خلصت بترجع للأول، والفشل بيتسجل في self_edits.
+// The ideas go in order. When they run out it wraps to the first, and failures are recorded in self_edits.
 export async function nextIdea() {
   const raw = Number(await setting(CURSOR_KEY));
   const index = Number.isFinite(raw) && raw >= 0 ? raw % IDEAS.length : 0;
@@ -107,7 +107,7 @@ async function advanceCursor(index) {
   await setSetting(CURSOR_KEY, (index + 1) % IDEAS.length);
 }
 
-// ---------- الـbacklog: أفكار بدليل ----------
+// ---------- The backlog: ideas backed by evidence ----------
 
 export async function readBacklog() {
   const raw = await setting(BACKLOG_KEY);
@@ -132,15 +132,15 @@ function seedBacklog() {
     title: idea.title,
     path: idea.path,
     instruction: idea.instruction,
-    evidence: 'فكرة بداية (مش من الداتا)',
+    evidence: 'starter idea (not from the data)',
     score: 1,
     status: 'pending',
     created_at: new Date().toISOString(),
   }));
 }
 
-// مسار الملف المسؤول من الـstack: بناخد أول إطار مش بنية تحتية، لأن db.js
-// هو اللي بيرمي والملف اللي فوقه هو اللي فيه الغلطة الحقيقية.
+// The responsible file path from the stack: we take the first frame that is not infrastructure, because db.js
+// is the one that throws and the file above it holds the real mistake.
 const STACK_SKIP = new Set(['src/db.js', 'src/logger.js', 'src/index.js']);
 
 export function errorPathFromStack(stack) {
@@ -149,12 +149,12 @@ export function errorPathFromStack(stack) {
   return found.find((path) => !STACK_SKIP.has(path)) || null;
 }
 
-// استخراج أفكار من الدليل اللي في الداتابيز. كل فكرة بتيجي بعدد المرات
-// ورسالة مثال، عشان اللي بيقرا يعرف هي ليه موجودة.
+// Extracting ideas from the evidence in the database. Every idea comes with the number of occurrences
+// and a sample message, so whoever reads it knows why it exists.
 export async function mineEvidence(now = new Date()) {
   const ideas = [];
 
-  // ١) أدوات فشلت: الخطأ نفسه متسجل في رسالة الأداة.
+  // 1) Failed tools: the error itself is recorded in the tool message.
   try {
     const { rows } = await query(
       `SELECT tool_name, count(*)::int AS fails, max(left(content, 200)) AS sample
@@ -168,14 +168,14 @@ export async function mineEvidence(now = new Date()) {
     for (const row of rows) {
       const path = TOOL_FILES[row.tool_name];
       if (!path) continue;
-      if (Number(row.fails) < 2) continue; // مرة واحدة ممكن تكون صدفة
+      if (Number(row.fails) < 2) continue; // once could be a coincidence
       const sample = String(row.sample || '').slice(0, 160);
       ideas.push({
         key: `tool-fail:${row.tool_name}`,
-        title: `أداة ${row.tool_name} فشلت ${row.fails} مرة`,
+        title: `The ${row.tool_name} tool failed ${row.fails} times`,
         path,
-        instruction: `أداة ${row.tool_name} في الملف ${path} فشلت ${row.fails} مرة في آخر ١٤ يوم. حسّن تعاملها مع الفشل: رسالة أوضح للمستخدم تشرح السبب الحقيقي وتقول يعمل إيه، بدل رسالة عامة. ده مثال الخطأ اللي وصل فعلًا: ${sample}. غيّر رسالة/مسار الفشل بس، ومتغيّرش منطق النجاح.`,
-        evidence: `فشلت ${row.fails} مرة في آخر ١٤ يوم. مثال: ${sample}`,
+        instruction: `The ${row.tool_name} tool in the file ${path} failed ${row.fails} times in the last 14 days. Improve how it handles failure: a clearer message to the user that explains the real cause and says what to do, instead of a generic one. This is the error that actually came through: ${sample}. Change only the failure message and path, not the success logic.`,
+        evidence: `Failed ${row.fails} times in the last 14 days. Example: ${sample}`,
         score: 10 * Number(row.fails),
         status: 'pending',
         created_at: now.toISOString(),
@@ -185,7 +185,7 @@ export async function mineEvidence(now = new Date()) {
     logger.warn('improve: tool evidence failed', { source: 'improve.mine', error: String(err.message || err).slice(0, 120) });
   }
 
-  // ٢) أسئلة اتكررت: نفس السؤال بصيغة قريبة أكتر من مرتين.
+  // 2) Repeated questions: the same question in a similar form more than twice.
   try {
     const { rows } = await query(
       `SELECT left(lower(content), 60) AS q, count(*)::int AS times
@@ -201,10 +201,10 @@ export async function mineEvidence(now = new Date()) {
     for (const row of rows) {
       ideas.push({
         key: `repeat:${String(row.q).slice(0, 40)}`,
-        title: `المستخدم سأل نفس السؤال ${row.times} مرة`,
+        title: `The user asked the same question ${row.times} times`,
         path: 'src/web/i18n.js',
-        instruction: `المستخدم كرر سؤال قريب من ده ${row.times} مرة في آخر أسبوعين: «${String(row.q).slice(0, 60)}». حسّن نص مساعدة أو حالة فاضية في قاموس الترجمة يوضّح الإجابة أو يوجّهه للطريقة الصح، عشان ما يحتاجش يسأل تاني. غيّر نص واحد بس في العربي والإنجليزي.`,
-        evidence: `تكرر ${row.times} مرات: «${String(row.q).slice(0, 60)}»`,
+        instruction: `The user repeated a question close to this ${row.times} times in the last two weeks: "${String(row.q).slice(0, 60)}". Improve a help string or an empty state in the translation dictionary so it answers the question or points to the right way, so they do not need to ask again. Change one string only.`,
+        evidence: `Repeated ${row.times} times: "${String(row.q).slice(0, 60)}"`,
         score: 5 * Number(row.times),
         status: 'pending',
         created_at: now.toISOString(),
@@ -214,8 +214,8 @@ export async function mineEvidence(now = new Date()) {
     logger.warn('improve: repeat evidence failed', { source: 'improve.mine', error: String(err.message || err).slice(0, 120) });
   }
 
-  // ٣) أخطاء متكررة في اللوج: أقوى دليل عندنا. الخطأ اللي اتكرر فعلًا في
-  // الإنتاج بياخد أعلى درجة، ومساره بيتقرا من الـstack نفسه.
+  // 3) Repeated errors in the log: the strongest evidence we have. An error that really repeated in
+  // production scores highest, and its path is read from the stack itself.
   try {
     const { rows } = await query(
       `SELECT message, source, count(*)::int AS times, max(stack) AS stack, max(created_at) AS last_at
@@ -230,15 +230,15 @@ export async function mineEvidence(now = new Date()) {
     for (const row of rows) {
       const path = errorPathFromStack(row.stack);
       if (!path) continue;
-      // مسار برّه الملفات المسموحة = فكرة مش قابلة للتنفيذ، مش بنضيفها.
+      // A path outside the allowed files means the idea cannot be carried out, so we do not add it.
       if (!checkPath(path).ok) continue;
       const message = String(row.message || '').slice(0, 160);
       ideas.push({
         key: `error:${message.slice(0, 40)}`,
-        title: `خطأ متكرر: ${message.slice(0, 60)} (${row.times} مرة)`,
+        title: `Repeated error: ${message.slice(0, 60)} (${row.times} times)`,
         path,
-        instruction: `الخطأ ده اتكرر ${row.times} مرة في آخر ٧ أيام في الإنتاج: «${message}». صلّح السبب الحقيقي في ${path} بحيث الخطأ ما يتكررش، ولو المشكلة في ترتيب تنفيذ أو استعلام ناقص صلّحه في نفس الملف. متغيّرش أي حاجة برّه الملف ده، ومتلمسش الأمان ولا الإعدادات.`,
-        evidence: `${row.times} مرة في آخر ٧ أيام، آخرها ${row.last_at}. المصدر: ${row.source || 'غير معروف'}`,
+        instruction: `This error repeated ${row.times} times in the last 7 days in production: "${message}". Fix the real cause in ${path} so the error stops repeating, and if the problem is execution order or a missing query, fix it in the same file. Change nothing outside this file, and touch neither security nor settings.`,
+        evidence: `${row.times} times in the last 7 days, the last one ${row.last_at}. Source: ${row.source || 'unknown'}`,
         score: 15 * Number(row.times),
         status: 'pending',
         created_at: now.toISOString(),
@@ -248,7 +248,7 @@ export async function mineEvidence(now = new Date()) {
     logger.warn('improve: error evidence failed', { source: 'improve.mine', error: String(err.message || err).slice(0, 120) });
   }
 
-  // ٤) مصادر خارجية: يوتيوب وأخبار تقنية، بحد ٣ أفكار في اليوم.
+  // 4) External sources: YouTube and tech news, at most 3 ideas a day.
   try {
     const external = await mineSourceIdeas(now);
     for (const idea of external) ideas.push(idea);
@@ -259,7 +259,7 @@ export async function mineEvidence(now = new Date()) {
   return ideas;
 }
 
-// ---------- أفكار من مصادر خارجية (يوتيوب/أخبار) ----------
+// ---------- Ideas from external sources (YouTube, news) ----------
 
 const SOURCE_DAY_KEY = 'idea_source_day';
 const SOURCE_STATS_KEY = 'idea_source_stats';
@@ -270,42 +270,42 @@ function parseIdeaJson(text) {
   const raw = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('الموديل مارجّعش JSON.');
+  if (start < 0 || end <= start) throw new Error('The model did not return JSON.');
   return JSON.parse(raw.slice(start, end + 1));
 }
 
-// مادة واحدة → فكرة واحدة. لو المادة مش بتخص المالك/رفيق بترجع null، ومفيش فكرة
-// من غير لينك مصدر وتاريخ — ده شرط مش اختياري.
+// One item becomes one idea. If the item does not concern the owner or Rafiq it returns null, and there is no idea
+// without a source link and a date - that is a condition, not an option.
 async function ideaFromItem(item, now) {
   const answer = await llm.complete({
-    system: `انت بتحوّل مادة (فيديو أو خبر) لفكرة واحدة تهم المالك: صاحب مشاريع صغيرة، شغله Oracle APEX وERP والفاتورة الإلكترونية، ومشاريع Next.js/Node، وبيبني "رفيق" بوت تيليجرام لنفسه. مش لازم المادة تكون في مجاله بالظبط — ممكن تكون فكرة مشروع، أداة AI جديدة، حاجة عملية على ويندوز/الموبايل، محتوى/كريتور، أو إنتاجية.
-قواعد صارمة:
-- لازم تكتب سبب محدد ليه دي تهم المالك (مش «مفيدة للمطورين» ولا كلام عام). سبب عام = {"relevant": false}.
-- قيّم: هل ليها تطبيق عملي في أسبوع؟ وهل بتجيب أو توفر فلوس؟
-- ممنوع تخترع فكرة مش موجودة في المادة.
-رجّع JSON بس بالشكل ده:
-{"relevant": true, "why": "سبب محدد في سطر", "practical_week": true, "money": false, "title": "عنوان قصير بالعربي", "instruction": "الفكرة في جملتين، محددة وقابلة للتنفيذ", "path": "مسار ملف في رفيق لو التحسين في الكود، أو فاضي", "kind": "code" أو "proposal"}`,
+    system: `You turn one item (a video or a news story) into a single idea that matters to the owner: someone running small projects, working with Oracle APEX, ERP and e-invoicing, and Next.js/Node projects, who is building Rafiq, a Telegram bot, for himself. The item does not have to be in his exact field - it may be a project idea, a new AI tool, something practical on Windows or mobile, content and creator work, or productivity.
+Strict rules:
+- You must give a specific reason why this matters to the owner (not "useful for developers" and not general talk). A general reason means {"relevant": false}.
+- Judge: is there a practical application within a week? Does it earn or save money?
+- Never invent an idea that is not in the item.
+Return JSON only in this shape:
+{"relevant": true, "why": "a specific reason in one line", "practical_week": true, "money": false, "title": "a short title", "instruction": "the idea in two sentences, specific and actionable", "path": "a file path in Rafiq when the improvement is in code, otherwise empty", "kind": "code" or "proposal"}`,
     messages: [
       {
         role: 'user',
-        content: `المصدر: ${item.source_name}\nالتاريخ: ${item.published_at}\nالعنوان: ${item.title}\nالملخص: ${item.summary}\nالرابط: ${item.link}`,
+        content: `Source: ${item.source_name}\nDate: ${item.published_at}\nTitle: ${item.title}\nSummary: ${item.summary}\nLink: ${item.link}`,
       },
     ],
   });
   const data = parseIdeaJson(answer?.text);
   if (!data || data.relevant !== true) return null;
   const why = String(data.why || '').trim().slice(0, 200);
-  // السبب العام مرفوض: لازم يقول تخص المالك ليه بالتحديد.
+  // A general reason is refused: it must say specifically why it matters to the owner.
   if (why.length < 12) return null;
-  if (/مفيد(ة)? للمطورين|مهم(ة)? للمطورين|interesting|useful for developers/i.test(why)) return null;
+  if (/useful for developers|interesting for developers|nice to have/i.test(why)) return null;
   const title = String(data.title || '').trim().slice(0, 140);
   const instruction = String(data.instruction || '').trim().slice(0, 600);
   if (!title || !instruction) return null;
   let kind = data.kind === 'proposal' ? 'proposal' : 'code';
   let filePath = String(data.path || '').trim();
-  // لو المسار مش من الملفات المسموحة، الفكرة تبقى اقتراح لالمالك مش تنفيذ تلقائي.
+  // If the path is not one of the allowed files, the idea becomes a proposal for the owner, not an automatic change.
   if (kind === 'code') {
-    const check = filePath ? checkPath(filePath) : { ok: false, error: 'مفيش مسار' };
+    const check = filePath ? checkPath(filePath) : { ok: false, error: 'no path' };
     if (!check.ok) {
       kind = 'proposal';
       filePath = '';
@@ -336,8 +336,8 @@ async function ideaFromItem(item, now) {
   };
 }
 
-// مرحلة يومية: بتجمع المادة، تفلترها بالكلمات، تسأل الموديل عن أول ١٠ بس،
-// وتدخل ٣ أفكار بالكتير في اليوم. الباقي بيتخزن في الإحصاء من غير ما يتحوّل شغل.
+// A daily stage: it gathers the items, filters them by keyword, asks the model about the first 10 only,
+// and admits at most 3 ideas a day. The rest is stored in the stats without turning into work.
 export async function mineSourceIdeas(now = new Date()) {
   const day = now.toISOString().slice(0, 10);
   const [dayKey, countRaw] = String((await setting(SOURCE_DAY_KEY)) || '').split('|');
@@ -374,12 +374,12 @@ export async function mineSourceIdeas(now = new Date()) {
   return out;
 }
 
-// اختيار الفكرة: الأعلى أثر من الـbacklog. بنستخرج الدليل في كل مرة (مش بس
-// لما الـbacklog يفضى) لأن فكرة من الداتا أعلى أثر من فكرة البداية، ولازم
-// تسبقها. لو مفيش دليل جديد ولا فكرة مستنية، بنرجّع فاضي — الحلقة تسكت
-// بدل ما تعيد القديم.
-// المسارات اللي اتعمل عليها تعديل ناجح في آخر أسبوع. الحلقة كانت بتلف على نفس
-// نصوص الواجهة (٤ تعديلات في يوم واحد) لأن أفكار البداية كلها في ملف واحد.
+// Choosing the idea: the highest impact in the backlog. We pull the evidence every time (not only
+// when the backlog empties) because an idea from the data outranks a starter idea, and must
+// come first. With no new evidence and no waiting idea we return empty - the loop stays quiet
+// instead of repeating the old.
+// The paths where a change succeeded in the last week. The loop used to circle the same
+// interface strings (4 changes in one day) because the starter ideas all live in one file.
 export async function recentEditPaths(days = 7) {
   const { rows } = await query(
     `SELECT DISTINCT jsonb_array_elements(files)->>'path' AS path
@@ -406,8 +406,8 @@ export async function pickIdea(now = new Date()) {
     list = list.concat(added);
     await writeBacklog(list);
   }
-  // فكرة فشلت (الموديل أو نص مش موجود): بتاخد محاولة تانية واحدة بعد مهلة،
-  // بدل ما تتقفل للأبد والـbacklog يفضى والحلقة تسكت خلاص.
+  // An idea that failed (the model, or text that is not there): it gets one more attempt after a delay,
+  // instead of closing for good and leaving the backlog empty and the loop silent.
   let revived = 0;
   for (const item of list) {
     if (item.status !== 'failed' || item.revived) continue;
@@ -421,8 +421,8 @@ export async function pickIdea(now = new Date()) {
   const pending = list.filter((item) => item.status === 'pending');
   if (!pending.length) return { idea: null, mined };
 
-  // مسار اشتغل عليه تعديل ناجح في آخر أسبوع مايتكررش: الأفضل إن الحلقة تستنى
-  // دليل جديد (خطأ متكرر أو سؤال متكرر) بدل ما تعدّل نفس ملف النصوص تاني.
+  // A path where a change succeeded in the last week is not repeated: the loop should rather wait
+  // for new evidence (a repeated error or question) instead of editing the same text file again.
   let touched = new Set();
   try {
     touched = await recentEditPaths();
@@ -451,32 +451,32 @@ export async function markIdea(key, status, note = '') {
   await writeBacklog(list);
 }
 
-// بقعة نصية: لازم النص القديم موجود مرة واحدة بالظبط، والتعديل صغير.
+// A text patch: the old text must appear exactly once, and the change must be small.
 export function applyPatch(content, patch) {
   const find = String(patch?.find ?? '');
   const replace = String(patch?.replace ?? '');
-  if (!find.trim()) return { ok: false, error: 'النص القديم فاضي.' };
-  if (find === replace) return { ok: false, error: 'مفيش تغيير حقيقي.' };
+  if (!find.trim()) return { ok: false, error: 'The old text is empty.' };
+  if (find === replace) return { ok: false, error: 'There is no real change.' };
   const first = content.indexOf(find);
-  if (first < 0) return { ok: false, error: 'النص القديم مش موجود في الملف.' };
-  if (content.indexOf(find, first + 1) >= 0) return { ok: false, error: 'النص القديم متكرر أكتر من مرة.' };
+  if (first < 0) return { ok: false, error: 'The old text is not in the file.' };
+  if (content.indexOf(find, first + 1) >= 0) return { ok: false, error: 'The old text appears more than once.' };
   return { ok: true, content: content.slice(0, first) + replace + content.slice(first + find.length) };
 }
 
-const PATCH_SYSTEM = `انت بتطوّر واجهة ويب صغيرة اسمها "رفيق". هتاخد ملف كامل وتحسين واحد مطلوب.
-رجّع JSON بس، من غير أي شرح أو علامات كود، بالشكل ده بالظبط:
-{"summary": "سطر واحد بالعربي يوصف التحسين", "find": "نص موجود حرفيًا في الملف", "replace": "النص الجديد"}
-قواعد صارمة:
-- "find" لازم يكون مقطوع حرفيًا من الملف اللي هتاخده، وقصير (سطر أو اتنين)، ومش متكرر.
-- "replace" لازم يكون نفس الشكل (نفس الأقواس والفواصل والاقتباسات) عشان الملف يفضل صالح.
-- غيّر حاجة واحدة بس. متلمسش أي جزء تاني.
-- العربي مصري بسيط، والإنجليزي مكتوب طبيعي.`;
+const PATCH_SYSTEM = `You are improving a small web interface called Rafiq. You get a whole file and one requested improvement.
+Return JSON only, with no explanation and no code fences, in exactly this shape:
+{"summary": "one line describing the improvement", "find": "text that exists verbatim in the file", "replace": "the new text"}
+Strict rules:
+- "find" must be cut verbatim from the file you are given, short (one or two lines), and not repeated.
+- "replace" must keep the same shape (same brackets, commas and quotes) so the file stays valid.
+- Change one thing only. Do not touch any other part.
+- Write plain, natural English.`;
 
 function parsePatch(text) {
   const raw = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('الموديل مارجّعش JSON.');
+  if (start < 0 || end <= start) throw new Error('The model did not return JSON.');
   const data = JSON.parse(raw.slice(start, end + 1));
   return {
     summary: String(data.summary || '').slice(0, 200),
@@ -487,23 +487,23 @@ function parsePatch(text) {
 
 async function askModelForPatch(idea, content, retryNote = '') {
   const note = retryNote
-    ? `\n\nمحاولة فاتت مالقيتش فيها بقعة صالحة: ${retryNote}\nخد بالك: "find" لازم يكون منسوخ حرفيًا من نص الملف فوق، سطر أو اتنين، ومش متكرر، و"replace" بنفس الشكل.`
+    ? `\n\nA previous attempt found no valid patch: ${retryNote}\nNote: "find" must be copied verbatim from the file text above, one or two lines, and not repeated, and "replace" must keep the same shape.`
     : '';
   const answer = await llm.complete({
     system: PATCH_SYSTEM,
     messages: [
       {
         role: 'user',
-        content: `التحسين المطلوب: ${idea.instruction}\n\nالملف ${idea.path}:\n${content}${note}`,
+        content: `Requested improvement: ${idea.instruction}\n\nThe file ${idea.path}:\n${content}${note}`,
       },
     ],
   });
   return parsePatch(answer?.text);
 }
 
-// ---------- خط الأساس والرجوع التلقائي ----------
+// ---------- The baseline and the automatic rollback ----------
 
-// قياس الحالة قبل الدمج: أخطاء آخر ٢٤ ساعة، ونسبة الرسائل اللي ملهاش رد.
+// Measuring the state before merging: the errors of the last 24 hours, and the share of messages left unanswered.
 export async function errorBaseline(now = new Date()) {
   const since = new Date(now.getTime() - 24 * 3600 * 1000);
   const { rows } = await query(
@@ -525,7 +525,7 @@ export async function errorBaseline(now = new Date()) {
   };
 }
 
-// بعد النشر: نفس القياس على المدة اللي عدت من النشر.
+// After the deploy: the same measurement over the time since the deploy.
 export async function afterDeployMetrics(deployAt, now = new Date()) {
   const since = new Date(deployAt);
   const { rows } = await query(
@@ -547,28 +547,28 @@ export async function afterDeployMetrics(deployAt, now = new Date()) {
   };
 }
 
-// القرار: هل نرجّع التحسين؟ دالة نقية عشان تتختبر بالأرقام.
+// The decision: do we revert the improvement? A pure function so it can be tested with numbers.
 export function shouldRevert(baseline, after) {
   if (!baseline || !after) return { revert: false, why: 'no-baseline' };
   const baseErrors = Number(baseline.errors24h) || 0;
   const errors = Number(after.errorsSinceDeploy) || 0;
   const hours = Math.max(0.05, Number(after.hoursSinceDeploy) || 0.25);
-  // المتوقع من نفس معدل الأساس في نفس المدة، بحد أدنى ٣ أخطاء عشان الضجيج
-  // العادي مايعملش رجوع. لو الأساس نفسه فيه أخطاء، لازم الزيادة تبقى واضحة.
+  // The expected count from the same baseline rate over the same period, with a minimum of 3 errors so ordinary
+  // noise does not trigger a rollback. If the baseline already has errors, the increase must be clear.
   const expected = (baseErrors / 24) * hours;
   if (errors >= Math.max(3, expected * 3 + 2)) {
     return { revert: true, why: 'errors', expected, errors };
   }
   const baseRate = Number(baseline.failureRate) || 0;
   const rate = Number(after.failureRate) || 0;
-  // نسبة الردود الفاشلة: لازم عيّنة معقولة (٥ رسائل) وفرق واضح (٢٠ نقطة).
+  // The failed-reply share: needs a reasonable sample (5 messages) and a clear gap (20 points).
   if ((Number(after.userMsgs) || 0) >= 5 && rate > baseRate + 0.2) {
     return { revert: true, why: 'replies', baseRate, rate };
   }
   return { revert: false, why: 'ok', expected, errors };
 }
 
-// ---------- الدورة ----------
+// ---------- The cycle ----------
 
 export async function openEdit() {
   const { rows } = await query(
@@ -578,8 +578,8 @@ export async function openEdit() {
   return rows[0] || null;
 }
 
-// آخر محاولة: لو نجحت، الدورة الجاية بعد المدة المعتادة. لو فشلت (تستات أو
-// موديل)، بنستنى شوية صغيرة ونحاول تاني بفكرة تانية بدل ما نضيّع ٦ ساعات.
+// The last attempt: if it succeeded, the next cycle comes after the usual interval. If it failed (tests or
+// model), we wait a little and try again with another idea instead of losing 6 hours.
 async function lastCycle() {
   const { rows } = await query(
     "SELECT created_at, status FROM self_edits WHERE branch LIKE 'rafiq/%' ORDER BY id DESC LIMIT 1",
@@ -590,7 +590,7 @@ async function lastCycle() {
   return { at: new Date(row.created_at), gapMinutes: failed ? config.improve.retryMinutes : config.improve.intervalHours * 60 };
 }
 
-// دورة كاملة: فكرة → بقعة → فرع وPR → بوابة → دمج. أي خطوة تفشل بتتسجل وبتوقف.
+// A full cycle: idea -> patch -> branch and PR -> gate -> merge. Any step that fails is recorded and stops it.
 export async function runCycle({
   user,
   now = new Date(),
@@ -604,8 +604,8 @@ export async function runCycle({
   if (!user || user.role !== 'owner') return { skipped: 'no-owner' };
   const open = await openEdit();
   if (open) {
-    // تعديل اتفتح عليه PR ولسه مفتوح: بنحاول ندمجه تاني بعد المدة بدل ما نقفل
-    // الحلقة. البوابة هي اللي تقرر، ولو رفضت تاني بيتقفل كفاشل.
+    // A change that has an open PR: we try to merge it again after the interval instead of closing
+    // the loop. The gate decides, and if it refuses again it closes as failed.
     const ageMinutes = (now.getTime() - new Date(open.created_at).getTime()) / 60000;
     if (open.status === 'pr_open' && ageMinutes >= config.improve.retryMinutes) {
       const retry = await merge({ user, id: open.id });
@@ -619,7 +619,7 @@ export async function runCycle({
     return { skipped: 'too_soon', last: last.at.toISOString(), gap_minutes: last.gapMinutes };
   }
 
-  // الفكرة بتيجي من الـbacklog بالدليل، مش من ترتيب ثابت.
+  // The idea comes from the backlog with its evidence, not from a fixed order.
   const picked = await pickIdea(now);
   const idea = picked.idea;
   if (!idea) {
@@ -636,20 +636,20 @@ export async function runCycle({
   try {
     file = await read(idea.path);
   } catch (err) {
-    await markIdea(idea.key, 'failed', `مش قادر أقرا ${idea.path}`);
-    return { ok: false, error: `مش قادر أقرا ${idea.path}: ${String(err.message || err).slice(0, 120)}`, idea: idea.key };
+    await markIdea(idea.key, 'failed', `I cannot read ${idea.path}`);
+    return { ok: false, error: `I cannot read ${idea.path}: ${String(err.message || err).slice(0, 120)}`, idea: idea.key };
   }
 
-  // محاولتين بالكتير: لو الموديل رجّع JSON غلط أو نص مش موجود في الملف، بنقوله
-  // الغلطة ونحاول تاني مرة واحدة، بدل ما نحرق الفكرة على أول إجابة وحشة.
+  // At most two attempts: if the model returned bad JSON or text that is not in the file, we tell it
+  // the mistake and try once more, instead of burning the idea on the first bad answer.
   let patch = null;
-  let applied = { ok: false, error: 'لسه مفيش محاولة.' };
+  let applied = { ok: false, error: 'No attempt yet.' };
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       patch = await ask(idea, file.content, lastError);
     } catch (err) {
-      lastError = `الموديل مارجّعش تعديل صالح: ${String(err.message || err).slice(0, 140)}`;
+      lastError = `The model did not return a valid change: ${String(err.message || err).slice(0, 140)}`;
       logger.warn('improve: patch attempt failed', { source: 'improve', idea: idea.key, attempt, error: lastError });
       continue;
     }
@@ -678,8 +678,8 @@ export async function runCycle({
   await query('UPDATE self_edits SET baseline = $2 WHERE id = $1', [result.id, JSON.stringify(baseline)]).catch(() => {});
 
   const merged = await merge({ user, id: result.id });
-  // لو البوابة لسه بتستنى نتيجة التستات على جيت هاب، الفكرة تفضل مفتوحة:
-  // الدورة الجاية بتحاول تدمج تاني بدل ما نعتبرها فاشلة وهي لسه بتتست.
+  // If the gate is still waiting for the GitHub test result, the idea stays open:
+  // the next cycle tries to merge again instead of counting it as failed while it is still being tested.
   if (!merged.ok && merged.pending) {
     return {
       ok: false,
@@ -709,29 +709,29 @@ export async function runCycle({
   };
 }
 
-// ---------- الرجوع ----------
+// ---------- Rollback ----------
 
-// بيرجّع ملفات التحسين للي كانت عليه، على فرع جديد، من نفس البوابة.
+// Restores the improvement files to what they were, on a new branch, through the same gate.
 export async function revertEdit({ user, id, reason = '', propose = proposeChange, merge = mergeEdit } = {}) {
   const { rows } = await query(
     "SELECT id, branch, summary, files, status, baseline FROM self_edits WHERE id = $1",
     [Number(id) || 0],
   );
   const edit = rows[0];
-  if (!edit) return { ok: false, error: 'مفيش تحسين بالرقم ده.' };
+  if (!edit) return { ok: false, error: 'No improvement with that id.' };
   if (!['merged_waiting', 'deployed', 'verified', 'reverting'].includes(edit.status)) {
-    return { ok: false, error: `التحسين ده حالته ${edit.status}، مفيش حاجة أرجّعها.` };
+    return { ok: false, error: `That improvement is ${edit.status}, so there is nothing to revert.` };
   }
   const files = Array.isArray(edit.files) ? edit.files : [];
   const restore = files
     .filter((file) => typeof file.previous === 'string' && file.path)
     .map((file) => ({ path: file.path, content: file.previous }));
-  if (!restore.length) return { ok: false, error: 'مفيش نسخة قديمة محفوظة للتحسين ده.' };
+  if (!restore.length) return { ok: false, error: 'No saved earlier version for that improvement.' };
 
   await query("UPDATE self_edits SET status = 'reverting' WHERE id = $1", [edit.id]);
   const result = await propose({
     user,
-    summary: `رجوع التحسين #${edit.id}: ${String(edit.summary || '').slice(0, 80)}`,
+    summary: `Revert improvement #${edit.id}: ${String(edit.summary || '').slice(0, 80)}`,
     files: restore,
   });
   if (!result.ok) {
@@ -745,16 +745,16 @@ export async function revertEdit({ user, id, reason = '', propose = proposeChang
   }
   await query(
     "UPDATE self_edits SET status = 'reverted', reverted_at = now(), reason = $2, revert_of = $1 WHERE id = $1",
-    [edit.id, String(reason || 'الحالة اتدهورت بعد الدمج').slice(0, 200)],
+    [edit.id, String(reason || 'the state got worse after the merge').slice(0, 200)],
   );
   logger.warn('improve: reverted', { source: 'improve', id: edit.id, revert_pr: result.pr_number, reason });
   return { ok: true, id: result.id, branch: result.branch, pr_number: result.pr_number, tests: merged.tests, reverted: edit.id };
 }
 
-// ---------- بيتنادى من السكجولر ----------
+// ---------- Called from the scheduler ----------
 
-// بيدور على تحسينات اتدمجت ولسه محتاجة تأكيد: بعد ما النشر يخلص بنقيس
-// الحالة، ولو بقت أسوأ من خط الأساس بنرجّع تلقائيًا.
+// It looks for improvements that merged and still need confirming: once the deploy finishes we measure
+// the state, and if it got worse than the baseline we revert automatically.
 export async function tickImprovements(now = new Date(), { revert = revertEdit } = {}) {
   if (!config.improve.enabled) return { skipped: 'disabled' };
   const { rows } = await query(
@@ -767,7 +767,7 @@ export async function tickImprovements(now = new Date(), { revert = revertEdit }
   for (const row of rows) {
     if (row.status === 'merged_waiting') {
       const health = await healthAfterDeploy({ maxUptimeSeconds: 15 * 60 }).catch(() => ({ ok: false }));
-      if (!health.ok) continue; // النشر لسه مخلصش
+      if (!health.ok) continue; // the deploy is not finished yet
       await query("UPDATE self_edits SET status = 'deployed', deploy_started_at = now() WHERE id = $1", [row.id]);
       done.push({ id: row.id, status: 'deployed' });
       continue;
@@ -777,7 +777,7 @@ export async function tickImprovements(now = new Date(), { revert = revertEdit }
     const after = await afterDeployMetrics(deployAt, now);
     const verdict = shouldRevert(row.baseline, after);
     if (verdict.revert) {
-      const undone = await revert({ user: await ownerForLoop(), id: row.id, reason: `الحالة اتدهورت بعد الدمج (${verdict.why})` });
+      const undone = await revert({ user: await ownerForLoop(), id: row.id, reason: `the state got worse after the merge (${verdict.why})` });
       done.push({ id: row.id, status: undone.ok ? 'reverted' : 'revert_failed', error: undone.error });
       continue;
     }
@@ -787,8 +787,8 @@ export async function tickImprovements(now = new Date(), { revert = revertEdit }
   return done.length ? { checked: done } : { skipped: 'nothing to check' };
 }
 
-// بيتنادى من السكجولر كل تيك: لو مفيش تحسين شغال والوقت عدّى، بيبدأ دورة.
-// كل الشروط (التغيير الواحد، المدة، وجود تعديل مفتوح) جوه runCycle نفسه.
+// Called from the scheduler on every tick: if no improvement is running and the time has passed, it starts a cycle.
+// All the conditions (one change at a time, the interval, an open change existing) live inside runCycle itself.
 export async function tickCycle(now = new Date()) {
   if (!config.improve.enabled) return { skipped: 'disabled' };
   if (!config.selfEdit.enabled) return { skipped: 'self_edit_off' };
@@ -797,8 +797,8 @@ export async function tickCycle(now = new Date()) {
   return runCycle({ user: owner, now });
 }
 
-// chat_id و timezone لازم يكونوا في الـSELECT: من غيرهم الملخص اليومي كان
-// بيرجع "no-owner-chat" كل تيك بهدوء، والملخص عمره ما اتبعت.
+// chat_id and timezone must be in the SELECT: without them the daily summary
+// returned "no-owner-chat" quietly on every tick, and the summary was never sent.
 export async function ownerForLoop() {
   const { rows } = await query(
     "SELECT id, display_name, role, chat_id, timezone FROM users WHERE role = 'owner' LIMIT 1",
@@ -806,12 +806,12 @@ export async function ownerForLoop() {
   return rows[0] || null;
 }
 
-// ---------- ملخص يومي واحد ----------
+// ---------- One daily summary ----------
 
-// الملخص اليومي على الخطة المجانية: السيرفر بينام لما مفيش استخدام، وساعة
-// الملخص (٢١:٠٠ بتوقيت مصر) كانت بتفوت وهو نايم فالملخص كان بيضيع خالص.
-// القرار هنا بيتحسب بتوقيت مصر مش بتوقيت السيرفر، ولو يوم فات من غير ملخص
-// بيتبعت أول ما التطبيق يصحى (تعويض) بدل ما يتوه.
+// The daily summary on the free plan: the server sleeps when it is not used, and the
+// summary hour (21:00 Cairo time) passed while it was asleep, so the summary was lost.
+// The decision here is computed in Cairo time, not server time, and if a day passed with no summary
+// it is sent as soon as the app wakes (a catch-up) instead of being lost.
 export function digestDue({ now, tz = config.timezone, digestAt = config.improve.digestAt, lastDay = null }) {
   const parts = partsInTz(now, tz);
   const day = dayKey(now, tz);
@@ -842,35 +842,35 @@ export async function dailyDigest(now = new Date()) {
     await setSetting('improve_digest_day', day);
     return { skipped: 'nothing-to-say' };
   }
-  const lines = ['**رفيق النهاردة**'];
+  const lines = ['**Rafiq today**'];
   if (merged.length) {
-    lines.push(`اتدمج ${merged.length} تحسين:`);
+    lines.push(`Merged ${merged.length} improvements:`);
     for (const row of merged.slice(0, 5)) lines.push(`- ${row.summary} (#${row.id})`);
   }
   if (reverted.length) {
-    lines.push(`رجّعت ${reverted.length} تحسين لأن الحالة اتدهورت:`);
+    lines.push(`Reverted ${reverted.length} improvements because the state got worse:`);
     for (const row of reverted.slice(0, 3)) lines.push(`- ${row.summary} (#${row.id})`);
   }
-  if (rejected.length) lines.push(`جربت ${rejected.length} تعديل والتستات رفضتهم.`);
-  // حالة الـbacklog: المستخدم يعرف إن فيه أفكار مستنية أو إن الحلقة وقفت
-  // لأن مفيش دليل جديد، بدل ما يفتكر إنها شغالة وهي واقفة.
+  if (rejected.length) lines.push(`Tried ${rejected.length} changes and the tests refused them.`);
+  // The backlog state: the user learns that ideas are waiting or that the loop stopped
+  // because there is no new evidence, instead of thinking it runs when it is stopped.
   const backlog = await readBacklog();
   const pending = backlog.filter((item) => item.status === 'pending').length;
-  lines.push(pending ? `فاضل ${pending} فكرة في القايمة.` : 'مفيش أفكار جديدة بدليل — محتاج أدوّر في مكان تاني.');
-  // الاقتراحات اللي بتغيّر سلوك رفيق أو تلمس بياناته: سطر واحد كل واحدة،
-  // ومش بتتنفذ غير لما المالك يوافق.
+  lines.push(pending ? `${pending} ideas are left in the list.` : 'No new ideas with evidence - I need to look somewhere else.');
+  // Proposals that change Rafiq behaviour or touch its data: one line each,
+  // and they do not run until the owner approves.
   const proposals = backlog.filter((item) => item.status === 'proposal');
   if (proposals.length) {
-    lines.push(`عندي ${proposals.length} اقتراح مستني موافقتك:`);
-    for (const item of proposals.slice(0, 3)) lines.push(`- ${item.title} (${item.source_name || 'مصدر'})`);
+    lines.push(`I have ${proposals.length} proposals waiting for your approval:`);
+    for (const item of proposals.slice(0, 3)) lines.push(`- ${item.title} (${item.source_name || 'source'})`);
   }
   try {
     const stats = JSON.parse((await setting(SOURCE_STATS_KEY)) || '{}');
     if (stats.day === day) {
-      lines.push(`مصادر النهاردة: ${stats.scanned || 0} مادة، عدّى الفلتر ${stats.matched || 0}، دخل القايمة ${stats.added || 0}.`);
+      lines.push(`Sources today: ${stats.scanned || 0} items, ${stats.matched || 0} passed the filter, ${stats.added || 0} entered the list.`);
     }
   } catch {
-    // إحصاء المصادر مش أساسي؛ لو اتكسر الملخص يطلع عادي.
+    // The source stats are not essential; if they break the summary still goes out.
   }
   if (!owner?.chat_id) return { skipped: 'no-owner-chat' };
   const { sendText } = await import('./telegram-api.js');
@@ -878,7 +878,3 @@ export async function dailyDigest(now = new Date()) {
   await setSetting('improve_digest_day', day);
   return { sent: lines.length };
 }
-
-
-
-
