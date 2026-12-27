@@ -1,6 +1,6 @@
-// التسجيل العام (/join): حساب جديد بيتعمل بحالة pending، ومش بيدخل غير لما
-// المالك يوافق عليه من /web/admin. الحاجات اللي هنا كلها دوال نقية عشان تتست
-// من غير سيرفر: تنظيف الاسم/اليوزر، قوة الباسورد، مصيدة البوتات، وحد المحاولات.
+// Public signup (/join): a new account is created as pending and only gets in once the
+// owner approves it from /web/admin. Everything here is pure functions so it can be tested
+// without a server: name and username cleanup, password strength, the bot trap, and rate limits.
 
 export const JOIN_RULES = {
   minPassword: 10,
@@ -11,7 +11,7 @@ export const JOIN_RULES = {
   maxPerWindow: 5,
 };
 
-// الرد على البوت: الحقل المخفي لازم يفضل فاضي، والفورم لازم ياخد ثانية على الأقل.
+// Bot check: the hidden field must stay empty, and the form must take at least a second.
 export const MIN_FORM_MS = 1200;
 
 const attempts = new Map(); // ip -> [timestamps]
@@ -44,32 +44,32 @@ export function cleanUsername(raw) {
   return value;
 }
 
-// الباسورد: عشر حروف على الأقل، فيهم حرف ورقم، ومش هو اليوزر ولا الاسم.
+// Password: at least ten characters, with a letter and a digit, and not the username or the name.
 export function passwordProblem(password, username = '', name = '') {
   const value = String(password || '');
-  if (value.length < JOIN_RULES.minPassword) return 'الباسورد قصير: عشر حروف على الأقل.';
-  if (value.length > JOIN_RULES.maxPassword) return 'الباسورد طويل زيادة.';
+  if (value.length < JOIN_RULES.minPassword) return 'Password too short: at least ten characters.';
+  if (value.length > JOIN_RULES.maxPassword) return 'Password too long.';
   if (!/[A-Za-z\u0600-\u06FF]/.test(value) || !/[0-9]/.test(value)) {
-    return 'الباسورد لازم يكون فيه حروف وأرقام.';
+    return 'Password needs both letters and digits.';
   }
   const lower = value.toLowerCase();
   if (lower === String(username).toLowerCase() || lower === String(name).toLowerCase()) {
-    return 'الباسورد مش يكون نفس الاسم.';
+    return 'Password must not be the same as the name.';
   }
   return '';
 }
 
-// بيرجع { ok, error, values }. مفيش أي لمس للداتابيز هنا.
+// Returns { ok, error, values }. Nothing touches the database here.
 export function checkSignup({ name, username, password, confirm, trap, elapsedMs, now = Date.now() } = {}) {
   const values = { name: cleanName(name), username: cleanUsername(username) };
-  if (String(trap || '').trim() !== '') return { ok: false, error: 'الطلب مرفوض.', values, bot: true };
+  if (String(trap || '').trim() !== '') return { ok: false, error: 'Request rejected.', values, bot: true };
   if (Number(elapsedMs) >= 0 && Number(elapsedMs) < MIN_FORM_MS) {
-    return { ok: false, error: 'الطلب مرفوض.', values, bot: true };
+    return { ok: false, error: 'Request rejected.', values, bot: true };
   }
-  if (values.name.length < JOIN_RULES.minName) return { ok: false, error: 'اكتب اسمك (حرفين على الأقل).', values };
-  if (!values.username) return { ok: false, error: 'اليوزر: حروف إنجليزي صغيرة وأرقام و _ . بين ٣ و ٢٠ حرف.', values };
+  if (values.name.length < JOIN_RULES.minName) return { ok: false, error: 'Enter your name (at least two characters).', values };
+  if (!values.username) return { ok: false, error: 'Username: lowercase letters, digits and _ only, between 3 and 20 characters.', values };
   const problem = passwordProblem(password, values.username, values.name);
   if (problem) return { ok: false, error: problem, values };
-  if (String(password) !== String(confirm || '')) return { ok: false, error: 'الباسوردين مش زي بعض.', values };
+  if (String(password) !== String(confirm || '')) return { ok: false, error: 'The two passwords do not match.', values };
   return { ok: true, error: '', values, now };
 }

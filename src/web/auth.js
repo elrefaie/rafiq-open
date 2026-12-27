@@ -1,6 +1,6 @@
-// مصادقة الويب: كلمة سر بـscrypt (مش md5 ولا sha خام)، وجلسة بكوكي موقّع
-// HMAC-SHA256، وتوكن إعداد استخدام واحد. مفتاح التوقيع بيتولد مرة واحدة
-// وبيتخزن في الداتابيز، فالجلسات بتفضل شغالة بعد النشر.
+// Web auth: scrypt password hashing (not md5 or a raw sha), an HMAC-SHA256 signed
+// session cookie, and a single-use setup token. The signing key is generated once
+// and stored in the database, so sessions survive a deploy.
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { query } from '../db.js';
@@ -19,7 +19,7 @@ export const ATTEMPT_WINDOW_MINUTES = 15;
 
 export async function hashPassword(password) {
   const value = String(password || '');
-  if (value.length < 8) throw new Error('الباسورد لازم ٨ حروف على الأقل');
+  if (value.length < 8) throw new Error('the password must be at least 8 characters');
   const salt = crypto.randomBytes(16);
   const hash = await scrypt(value, salt, KEYLEN, { N, r: R, p: P });
   return `scrypt$${N}$${R}$${P}$${salt.toString('base64')}$${hash.toString('base64')}`;
@@ -122,8 +122,8 @@ export async function checkPassword(userId, password) {
   return verifyPassword(password, rows[0].password_hash);
 }
 
-// توكن إعداد كلمة السر: البايت الخام بيرجع للمستخدم مرة واحدة، والداتابيز
-// بتحفظ هاشه بس، فلو الداتابيز اتسربت مفيش توكن صالح يتاخد منها.
+// Password setup token: the raw bytes go to the user once, and the database stores
+// only its hash, so a leaked database gives no usable token.
 export async function createSetupToken(userId, now = new Date()) {
   const raw = crypto.randomBytes(32).toString('base64url');
   const hash = crypto.createHash('sha256').update(raw).digest('hex');

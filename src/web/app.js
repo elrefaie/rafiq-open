@@ -1,6 +1,6 @@
-// شاشات المنطقة المحمية: الرئيسية، المحادثة، الملاحظات، التذكيرات، المصاريف،
-// الحالة، ولوحة الإدارة. كل النصوص من قاموس الترجمة، وكل POST معاه توكن CSRF
-// مطابق للكوكي. بيانات الصفحة بتيجي من الجلسة بس.
+// Screens behind the login: home, chat, notes, reminders, expenses, status and the
+// admin panel. All text comes from the translation dictionary, and every POST carries
+// a CSRF token matching the cookie. Page data comes from the session only.
 import { parseMediaMarker } from '../media-store.js';
 import { escapeHtml, layout, navHtml, prefsHtml } from './pages.js';
 import { normalizeLang, t } from './i18n.js';
@@ -15,8 +15,8 @@ export function page({ title, user, body, active = '', path = '', theme = 'light
   return layout({ title, body, user, active, path, theme, lang, header });
 }
 
-// أيقونات الحالات الفاضية: من نفس عيلة الأيقونات (Lucide، سُمك 1.75) بدل الرموز
-// التعبيرية اللي كانت بتطلع بأشكال مختلفة على كل جهاز.
+// Empty-state icons come from the same icon family (Lucide, stroke 1.75) instead of the
+// emoji that rendered differently on every device.
 export const EMPTY_ICON = {
   usage: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
   chat: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
@@ -46,7 +46,7 @@ export function homePage({ user, usage = [], theme = 'light', lang = 'ar' }) {
     )
     .join('');
   const role = user.role === 'owner' ? t(code, 'owner_badge') : t(code, 'member_badge');
-  const body = `<h1>${escapeHtml(t(code, 'home_hello'))}، ${escapeHtml(user.display_name || '')}</h1>
+  const body = `<h1>${escapeHtml(t(code, 'home_hello'))}, ${escapeHtml(user.display_name || '')}</h1>
     <p class="note">${escapeHtml(role)}</p>
     <h2>${escapeHtml(t(code, 'usage_today'))}</h2>
     <div class="grid-stats">${stats || emptyState('usage', t(code, 'usage_empty'))}</div>
@@ -73,7 +73,7 @@ export function chatPage({ user, messages, csrf, error = '', theme = 'light', la
       ? `<span role="img" class="ticks${row.read_at ? ' read' : ''}" data-msg="${escapeHtml(row.id)}" data-read="${row.read_at ? '1' : '0'}"
            aria-label="${label(`read_receipt_${receipt}`)}" title="${label(`read_receipt_${receipt}`)}">${row.read_at ? '✓✓' : '✓'}</span>`
       : '';
-    // وسائط: الصورة بتتعرض كصورة والفويس بمشغّل جوه الفقاعة، مش كنص.
+    // Media: an image shows as an image and a voice note as a player inside the bubble, not as text.
     const media = parseMediaMarker(row.content);
     const text = media ? media.rest : row.content;
     let mediaHtml = '';
@@ -92,8 +92,8 @@ export function chatPage({ user, messages, csrf, error = '', theme = 'light', la
       <div class="chat-meta">${time}${ticks}</div>
     </article>`;
   }).join('');
-  // هيدر واحد للصفحة: صورة رفيق واسمه وحالته مع روابط الموقع وزراير التفضيل،
-  // بلون الهوية، بدل هيدرين فوق بعض.
+// One header per page: Rafiq avatar, name and status with the site links and the
+// preference buttons, in the brand color, instead of two stacked headers.
   const header = `<header class="topbar chat-topbar">
       <div class="chat-id">
         <img class="chat-avatar" src="/static/icon-192.png" width="40" height="40" alt="">
@@ -115,7 +115,7 @@ export function chatPage({ user, messages, csrf, error = '', theme = 'light', la
     </form>
     </section>
     ${nonce ? `<script nonce="${escapeHtml(nonce)}">
-      // تحديث علامات القراءة كل ٤ ثواني من غير ما الصفحة تترفّرش.
+      // Read marks refresh every 4 seconds without reloading the page.
       (function () {
         const panel = document.querySelector('.chat-panel');
         const thread = panel.querySelector('.chat-thread');
@@ -142,7 +142,7 @@ export function chatPage({ user, messages, csrf, error = '', theme = 'light', la
         setInterval(tick, 4000);
       })();
 
-      // زرار الميكروفون: بيسجل فويس ويبعته لرفيق، والرد بيظهر في نفس المحادثة.
+      // Microphone button: records a voice note and sends it to Rafiq, and the reply appears in the same chat.
       (function () {
         const mic = document.getElementById('chat-mic');
         const form = document.querySelector('.chat-composer');
@@ -172,10 +172,10 @@ export function chatPage({ user, messages, csrf, error = '', theme = 'light', la
                 const body = new URLSearchParams({ csrf, audio: btoa(binary), mime: blob.type });
                 const res = await fetch('/web/chat/voice', { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
                 const data = await res.json().catch(() => ({}));
-                if (!res.ok || !data.ok) alert(data.error === 'empty transcript' ? 'مسجلتش كلام واضح، جرب تاني.' : 'مش قادر أبعت الفويس دلوقتي.');
+                if (!res.ok || !data.ok) alert(data.error === 'empty transcript' ? 'no clear speech was recorded, try again.' : 'I cannot send the voice note right now.');
                 else location.reload();
               } catch (e) {
-                alert('حصلت مشكلة في إرسال الفويس.');
+                alert('There was a problem sending the voice note.');
               } finally {
                 busy = false;
               }
@@ -183,7 +183,7 @@ export function chatPage({ user, messages, csrf, error = '', theme = 'light', la
             recorder.start();
             mic.classList.add('recording');
           } catch (e) {
-            alert('محتاج إذن الميكروفون عشان تبعت فويس.');
+            alert('Microphone permission is needed to send a voice note.');
           }
         });
       })();
@@ -354,12 +354,11 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
       <button class="small" type="submit">${escapeHtml(t(code, 'voice_test'))}</button>
     </form>`;
 
-  // آخر قراءة لمصادر الأخبار: لو المصدر وقف، الخط ده هو اللي بيبان المشكلة
-  // بدل ما نفتكر إن مفيش أخبار لأن مفيش خبر عدّى الفلتر.
+  // Last news scan: if the feed is down, this line shows the problem
+  // instead of us assuming there is no news because nothing passed the filter.
   const scanLine = (() => {
-    const ar = code !== 'en';
     if (!newsScan || !newsScan.at) {
-      return `<p class="note">${escapeHtml(ar ? 'مفيش قراءة أخبار متسجلة لسه.' : 'No news scan recorded yet.')}</p>`;
+      return `<p class="note">${escapeHtml('No news scan recorded yet.')}</p>`;
     }
     const when = new Date(newsScan.at);
     const mins = Math.round((Date.now() - when.getTime()) / 60000);
@@ -369,11 +368,9 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
       : when.toLocaleString('en-GB', { timeZone: 'Africa/Cairo' });
     const ago = !Number.isFinite(mins)
       ? ''
-      : ar ? `قبل ${mins} دقيقة` : `${mins} min ago`;
-    const parts = ar
-      ? `مصادر: ${newsScan.feeds ?? '؟'} · مقروء: ${newsScan.scanned ?? '؟'} · عدّى الفلتر: ${newsScan.matching ?? '؟'} · جديد: ${newsScan.fresh ?? '؟'}`
-      : `feeds: ${newsScan.feeds ?? '?'} · scanned: ${newsScan.scanned ?? '?'} · matched: ${newsScan.matching ?? '?'} · new: ${newsScan.fresh ?? '?'}`;
-    return `<p><span class="badge ${stale ? 'warn' : 'ok'}">${escapeHtml(stale ? (ar ? 'قراءة متأخرة' : 'scan is stale') : (ar ? 'طازة' : 'fresh'))}</span>
+      : `${mins} min ago`;
+    const parts = `feeds: ${newsScan.feeds ?? '?'} · scanned: ${newsScan.scanned ?? '?'} · matched: ${newsScan.matching ?? '?'} · new: ${newsScan.fresh ?? '?'}`;
+    return `<p><span class="badge ${stale ? 'warn' : 'ok'}">${escapeHtml(stale ? ('scan is stale') : ('fresh'))}</span>
       <span class="badge">${escapeHtml(stamp)}</span>
       ${ago ? `<span class="badge">${escapeHtml(ago)}</span>` : ''}</p>
       <p class="note">${escapeHtml(parts)}</p>`;
@@ -442,7 +439,7 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
     })
     .join('');
 
-  // آخر تحسين لسه ينفع يرجع، عشان زرار «رجّع آخر تحسين».
+  // The last improvement that can still be reverted, for the revert button.
   const lastRevertible = improvements.find((row) =>
     ['merged_waiting', 'deployed', 'verified'].includes(row.status),
   );
@@ -460,7 +457,7 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
         rejected: t(code, 'improve_rejected'),
         failed: t(code, 'improve_failed'),
       }[row.status] || row.status;
-      // زرار الرجوع بيظهر بس للتحسينات اللي اتنشرت ولسه ينفع ترجع.
+      // The revert button only shows for improvements that were deployed and can still be reverted.
       const canRevert = ['merged_waiting', 'deployed', 'verified'].includes(row.status);
       const revertCell = canRevert
         ? `<form method="post" action="/web/admin/revert">
@@ -475,7 +472,7 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
     })
     .join('');
 
-  // أحداث المزوّدين: مين فشل، ومين اتبدّل مكانه.
+  // Provider events: who failed and who was switched in.
   const providerRows = providerEvents
     .map((row) => {
       const when = new Date(row.created_at).toLocaleString(code === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo' });
@@ -491,7 +488,7 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
   const body = `<h1>${escapeHtml(t(code, 'admin_title'))}</h1>
     <h2>${escapeHtml(t(code, 'voice_health'))}</h2>
     <div class="card">${ttsLine}${ttsForm}</div>
-    <h2>${escapeHtml(code === 'en' ? 'News scan' : 'قراءة الأخبار')}</h2>
+    <h2>${escapeHtml('News scan')}</h2>
     <div class="card">${scanLine}</div>
     <h2>${escapeHtml(t(code, 'members'))}</h2>
     <div class="list">${memberRows || emptyState('members', t(code, 'members_empty'))}</div>
@@ -511,15 +508,15 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
           : `<p class="note">${escapeHtml(t(code, 'recent_empty'))}</p>`
       }
     </div>
-    <h2>${escapeHtml(code === 'en' ? 'Monjaz' : 'منجز')}</h2>
+    <h2>${escapeHtml('Monjaz')}</h2>
     <div class="card">
       ${
         monjaz && monjaz.length
-          ? `<div class="table-wrap"><table><thead><tr><th>${escapeHtml(code === 'en' ? 'Task' : 'التاسك')}</th><th>${escapeHtml(code === 'en' ? 'Project' : 'المشروع')}</th><th>${escapeHtml(code === 'en' ? 'Progress' : 'الإنجاز')}</th><th>${escapeHtml(code === 'en' ? 'Items' : 'النقط')}</th></tr></thead><tbody>${monjaz
-              .map((row) => `<tr><td>${escapeHtml(row.title)}</td><td>${escapeHtml(row.project || '—')}</td><td><strong>${escapeHtml(String(row.percent))}٪</strong></td><td>${escapeHtml(String(row.done))}/${escapeHtml(String(row.total))}</td></tr>`)
+          ? `<div class="table-wrap"><table><thead><tr><th>${escapeHtml('Task')}</th><th>${escapeHtml('Project')}</th><th>${escapeHtml('Progress')}</th><th>${escapeHtml('Items')}</th></tr></thead><tbody>${monjaz
+              .map((row) => `<tr><td>${escapeHtml(row.title)}</td><td>${escapeHtml(row.project || '—')}</td><td><strong>${escapeHtml(String(row.percent))}%</strong></td><td>${escapeHtml(String(row.done))}/${escapeHtml(String(row.total))}</td></tr>`)
               .join('')}</tbody></table></div>
-             <p class="note"><a href="/web/monjaz">${escapeHtml(code === 'en' ? 'Open Monjaz to edit items' : 'افتح منجز لتعديل النقاط')}</a></p>`
-          : `<p class="note">${escapeHtml(code === 'en' ? 'No Monjaz tasks yet.' : 'مفيش تاسكات في منجز لسه.')}</p>`
+             <p class="note"><a href="/web/monjaz">${escapeHtml('Open Monjaz to edit items')}</a></p>`
+          : `<p class="note">${escapeHtml('No Monjaz tasks yet.')}</p>`
       }
     </div>
     <h2>${escapeHtml(t(code, 'improvements'))}</h2>
@@ -552,12 +549,10 @@ export function adminPage({ user, members, usage, errors, csrf, tts = null, rece
     <div class="card">${errorRows ? `<ul>${errorRows}</ul>` : `<p class="note">${escapeHtml(t(code, 'errors_empty'))}</p>`}</div>`;
   return page({ title: t(code, 'admin_title'), user, body, active: '/web/admin', theme, lang: code });
 }
-// شاشة الأوتوميشن: المستخدم بيشوف اللي متظبط، يوقفه أو يمسحه من غير كلام.
+// Automations screen: the user sees what is set up and can pause or delete it silently.
 export function automationsPage({ user, rows = [], csrf, theme = 'light', lang = 'ar' }) {
     const code = normalizeLang(lang);
-    const L = code === 'en'
-      ? { title: 'Automations', hint: 'Rafiq runs these on his own at the time you set.', empty: 'No automations yet. Ask Rafiq: every day at 8 send me today’s tasks.', pause: 'Pause', resume: 'Resume', remove: 'Delete', running: 'Running', paused: 'Paused' }
-          : { title: 'الأوتوميشن', hint: 'رفيق بينفذ الحاجات دي لوحده في الميعاد اللي اتظبط.', empty: 'مفيش أوتوميشن لسه. قول لرفيق: «كل يوم ٨ الصبح ابعتلي مهام اليوم».', pause: 'وقّف', resume: 'شغّل', remove: 'امسح', running: 'شغال', paused: 'متوقف' };
+    const L = { title: 'Automations', hint: 'Rafiq runs these on his own at the time you set.', empty: 'No automations yet. Ask Rafiq: every day at 8 send me today’s tasks.', pause: 'Pause', resume: 'Resume', remove: 'Delete', running: 'Running', paused: 'Paused' };
     const rowsHtml = rows.map((row) => `<article class="item">
             <header>
                       <p style="margin:0">${escapeHtml(row.title)}</p>
@@ -584,11 +579,9 @@ export function automationsPage({ user, rows = [], csrf, theme = 'light', lang =
 }
 
 function scheduleText(row, code) {
-    const days = code === 'en'
-      ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-          : ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
-    if (row.trigger === 'keyword') return code === 'en' ? `when you write «${row.keyword || ''}»` : `لما تكتب «${row.keyword || ''}»`; if (row.trigger === 'expense') return code === 'en' ? 'when you log an expense' : 'لما تسجل مصروف'; if (row.every === 'weekly') {
-          return code === 'en' ? `Every ${days[Number(row.weekday) || 0]} at ${row.at_time}` : `كل ${days[Number(row.weekday) || 0]} الساعة ${row.at_time}`;
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    if (row.trigger === 'keyword') return `when you write "${row.keyword || ''}"`; if (row.trigger === 'expense') return 'when you log an expense'; if (row.every === 'weekly') {
+          return `Every ${days[Number(row.weekday) || 0]} at ${row.at_time}`;
     }
-    return code === 'en' ? `Every day at ${row.at_time}` : `كل يوم الساعة ${row.at_time}`;
+    return `Every day at ${row.at_time}`;
 }
