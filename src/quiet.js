@@ -1,14 +1,14 @@
-// نافذة الإرسال الإنسانية: رفيق مابيبعتش إشعارات بالليل.
-// التذكيرات اللي المستخدم طلبها بنفسه مستثناة، لأنها وقته هو.
+// The humane sending window: Rafiq does not send notifications at night.
+// Reminders the user asked for themselves are exempt, because they chose the time.
 import { partsInTz } from './time.js';
 
-export const QUIET_START_HOUR = 22; // ١٠ بالليل
-// النافذة بتبدأ ٧:٥٥ مش ٨:٠٠ بالظبط: أول تيك بعد بدايتها هو اللي بيبعت الدايجست،
-// والتيك كل ١٠ دقايق، فالتأخير الأقصى ١٠ دقايق بدل ما يوصل لساعة.
-export const QUIET_END_HOUR = 7; // ٧ الصبح
+export const QUIET_START_HOUR = 22; // 10 pm
+// The window ends at 7 rather than exactly 8: the first tick after it ends is what sends the digest,
+// and the tick runs every 10 minutes, so the worst delay is 10 minutes instead of an hour.
+export const QUIET_END_HOUR = 7; // 7 am
 export const QUIET_END_MINUTE = 55;
 
-// بيرجّع true لو الساعة الحالية جوه النافذة المسموح فيها بالإرسال.
+// Returns true if the current hour is inside the window where sending is allowed.
 export function inHumanWindow(now = new Date(), timezone = 'Africa/Cairo') {
   const { hour, minute } = partsInTz(now, timezone);
   if (hour >= QUIET_START_HOUR) return false;
