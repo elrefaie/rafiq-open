@@ -31,41 +31,41 @@ export async function buildDailySummary(user) {
   const today = formatLocal(new Date(), tz);
 
   if (!counts.messages && !counts.notes && !counts.reminders) {
-    return { summary: `مفيش نشاط مسجل النهاردة (${today}).`, counts };
+    return { summary: `No activity recorded today (${today}).`, counts };
   }
 
   const transcript = messages.rows
-    .map((r) => `${r.role === 'user' ? 'صاحب البوت' : 'رفيق'}: ${r.content}`)
+    .map((r) => `${r.role === 'user' ? 'Owner' : 'Rafiq'}: ${r.content}`)
     .join('\n')
     .slice(-6000);
   const notesText =
     notes.rows.map((n) => `- ${n.title}: ${n.body.replace(/\s+/g, ' ').slice(0, 200)}`).join('\n') ||
-    'مفيش';
+    'none';
   const remindersText =
     reminders.rows
       .map((r) => `- ${r.text} (${formatLocal(new Date(r.due_at), tz)} — ${r.status})`)
-      .join('\n') || 'مفيش';
+      .join('\n') || 'none';
 
-  const prompt = `اليوم: ${today}
-عدد الرسائل: ${counts.messages} — ملاحظات جديدة: ${counts.notes} — تذكيرات: ${counts.reminders}
+  const prompt = `Day: ${today}
+Messages: ${counts.messages} - New notes: ${counts.notes} - Reminders: ${counts.reminders}
 
-المحادثة:
+Conversation:
 ${transcript}
 
-الملاحظات الجديدة:
+New notes:
 ${notesText}
 
-التذكيرات:
+Reminders:
 ${remindersText}
 
-اكتب ملخص اليوم في 3 لـ 6 سطور: أهم اللي اتعمل، أي حاجة محتاجة متابعة، وأي تذكير جاي.`;
+Write the day's summary in 3 to 6 lines: what mattered most, anything that needs follow-up, and any upcoming reminder.`;
 
   const res = await llm.complete({
     system:
-      'انت بتكتب ملخص يومي قصير لصاحبك بالعربي المصري. مباشر، من غير مقدمات ولا مبالغة، ونقط بس.',
+      'You write a short daily summary for your owner. Direct, no preamble, no exaggeration, bullet points only.',
     messages: [{ role: 'user', content: prompt }],
     tools: [],
   });
 
-  return { summary: res.text || 'مقدرتش أعمل ملخص دلوقتي.', counts };
+  return { summary: res.text || 'Could not produce a summary right now.', counts };
 }
