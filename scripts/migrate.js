@@ -1,4 +1,4 @@
-// إنشاء الجداول: npm run migrate
+// Creates the tables: npm run migrate
 import { close, migrate } from '../src/db.js';
 import { logger, setErrorSink } from '../src/logger.js';
 import { saveError } from '../src/db.js';
