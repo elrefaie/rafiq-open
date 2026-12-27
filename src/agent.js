@@ -1,5 +1,5 @@
 import { config } from './config.js';
-import { HTS_KNOWLEDGE } from './knowledge.js';
+import { OWNER_KNOWLEDGE } from './knowledge.js';
 import { tasksBlock } from './tasks.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -80,7 +80,7 @@ Your rules:
     + (await tasksBlock(user.id))
     + (await expenseBlock(user.id))
     + (await factsBlock(user.id))
-    + (isOwner ? HTS_KNOWLEDGE : '')
+    + (isOwner ? OWNER_KNOWLEDGE : '')
     + (await locationBlock(user.id))
     + (await summaryBlock(user.id))
     + memoryBlock(await recallMemory(user.id, userText));
