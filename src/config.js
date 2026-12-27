@@ -138,6 +138,12 @@ export const config = {
     feeds: (process.env.RF_NEWS_FEEDS
       || 'https://www.almasryalyoum.com/rss/rssfeed,https://enterprise.press/feed/')
       .split(',').map((u) => u.trim()).filter(Boolean),
+    // مصادر إضافية: Enterprise بقى 301 على enterpriseam.com والخلاصة هناك فاضية
+    // (صفر عنصر) من 12-23. البورصة وأموال الغد شغالين واقتصاديين، وبيتضافوا في
+    // السكجولر على أي مصادر متظبطة في البيئة (RF_NEWS_FEEDS) مش بدلها.
+    extraFeeds: (process.env.RF_NEWS_EXTRA_FEEDS
+      || 'https://www.alborsaanews.com/feed,https://www.amwalalghad.com/feed')
+      .split(',').map((u) => u.trim()).filter(Boolean),
     // فحص الإرسال: كل ١٠ دقايق عشان أول رسالة بعد ٧:٥٥ تطلع بسرعة.
     checkMinutes: Number(process.env.RF_NEWS_CHECK_MINUTES || 10),
     // قراءة المصادر: كل ساعة، عشان مانضربش المواقع بطلبات كتيرة.

@@ -118,7 +118,10 @@ export async function tickNews(now = new Date()) {
   const shouldFetch = !lastNewsFetch || now.getTime() - lastNewsFetch >= fetchEveryMs;
   let result = { skipped: 'fetch not yet' };
   if (shouldFetch) {
-    result = await checkNews();
+    // المصادر الإضافية بتتضاف هنا (مش في config.news.feeds) عشان تفضل شغالة
+    // حتى لو RF_NEWS_FEEDS متظبطة في البيئة.
+    const feeds = [...new Set([...config.news.feeds, ...config.news.extraFeeds])];
+    result = await checkNews({ feeds });
     // بنسجّل وقت القراءة بعد النجاح بس، عشان لو المصدر وقع نجرّب تاني في التيك الجاي.
     lastNewsFetch = now.getTime();
   }
@@ -138,6 +141,14 @@ export async function tickNews(now = new Date()) {
 
   // برّه النافذة: الخبر بيتسجل وبيستنى.
   if (!inHumanWindow(now)) return { ...result, deferred: true };
+
+  // مفتاح إرسال ملخص الأخبار: في settings (news_send_enabled)، مش في الكود.
+  // غياب الصف = الإرسال شغال (زي التستات)، والقيمة '0' بتوقف الإرسال بس،
+  // والجمع والفحص والتنضيف بيكملوا عادي.
+  const sendFlag = await query("SELECT value FROM settings WHERE key = 'news_send_enabled'")
+    .catch(() => ({ rows: [] }));
+  const sendOn = !sendFlag.rows[0] || String(sendFlag.rows[0].value).trim() !== '0';
+  if (!sendOn) return { ...result, skipped: 'news send off' };
 
   // رسالة أخبار واحدة كل ٤ ساعات بالكتير.
   const sinceLast = await query(
@@ -327,6 +338,30 @@ async function beat(now) {
   ).catch(() => {});
 }
 
+// صيانة يومية: تقصير عمر سجلات التشخيص القديمة عشان قاعدة البيانات المجانية
+// ماتمتليش مع الوقت. بتشتغل مرة كل ٢٤ ساعة، والوقت بتاعها بيتسجل في settings
+// عشان نقدر نتأكد إنها اشتغلت فعلاً. أي فشل هنا مابيوقفش التيك.
+const HOUSEKEEPING_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export async function tickHousekeeping(now = new Date()) {
+  const { rows } = await query("SELECT value FROM settings WHERE key = 'housekeeping_at'")
+    .catch(() => ({ rows: [] }));
+  const last = rows[0] && rows[0].value ? Date.parse(rows[0].value) : 0;
+  if (Number.isFinite(last) && now.getTime() - last < HOUSEKEEPING_EVERY_MS) return { skipped: 'recent' };
+  const daysAgo = (n) => new Date(now.getTime() - n * 24 * 60 * 60 * 1000);
+  const providerEvents = await query('DELETE FROM provider_events WHERE created_at < $1', [daysAgo(30)])
+    .catch(() => null);
+  const errors = await query('DELETE FROM error_log WHERE created_at < $1', [daysAgo(90)])
+    .catch(() => null);
+  const out = { provider_events: providerEvents ? providerEvents.rowCount : null, error_log: errors ? errors.rowCount : null };
+  await query(
+    "INSERT INTO settings (key, value) VALUES ('housekeeping_at', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
+    [now.toISOString()],
+  ).catch(() => {});
+  logger.info('housekeeping', { source: 'scheduler.housekeeping', ...out });
+  return out;
+}
+
 async function runTick(now) {
   {
     await beat(now);
@@ -366,12 +401,17 @@ async function runTick(now) {
       logger.error('improvements tick failed', err, { source: 'scheduler.improve' });
       return { skipped: 'error' };
     });
+    currentStep = 'housekeeping';
+    const housekeeping = await tickHousekeeping(now).catch((err) => {
+      logger.error('housekeeping tick failed', err, { source: 'scheduler.housekeeping' });
+      return { skipped: 'error' };
+    });
     currentStep = 'digest';
     const digest = await dailyDigest(now).catch((err) => {
       logger.error('improvement digest failed', err, { source: 'scheduler.improve' });
       return { skipped: 'error' };
     });
-    return { reminders, summary, jobs, news, backup, selfEdits, cycle, improvements, digest };
+    return { reminders, summary, jobs, news, backup, selfEdits, cycle, improvements, housekeeping, digest };
   }
 }
 
@@ -390,6 +430,3 @@ export function stopScheduler() {
   if (timer) clearInterval(timer);
   timer = null;
 }
-
-
-
