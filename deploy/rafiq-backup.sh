@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# نسخة احتياطية من داتابيز رفيق + ملفات الملاحظات.
-# الاستخدام:  sudo rafiq-backup
+# Backup of the Rafiq database plus the notes files.
+# Usage:  sudo rafiq-backup
 set -euo pipefail
 
 ENV_FILE=/opt/rafiq/.env
 BACKUP_DIR=/var/backups/rafiq
 KEEP_DAYS=${KEEP_DAYS:-14}
 
-[[ ${EUID:-0} -eq 0 ]] || { echo "شغّله بـ sudo: sudo rafiq-backup" >&2; exit 1; }
-[[ -f "$ENV_FILE" ]] || { echo "مش لاقي $ENV_FILE" >&2; exit 1; }
+[[ ${EUID:-0} -eq 0 ]] || { echo "run it with sudo: sudo rafiq-backup" >&2; exit 1; }
+[[ -f "$ENV_FILE" ]] || { echo "cannot find $ENV_FILE" >&2; exit 1; }
 
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 set +a
 
-[[ -n "${DATABASE_URL:-}" ]] || { echo "DATABASE_URL مش موجود في $ENV_FILE" >&2; exit 1; }
+[[ -n "${DATABASE_URL:-}" ]] || { echo "DATABASE_URL is not set in $ENV_FILE" >&2; exit 1; }
 
 install -d -m 700 "$BACKUP_DIR"
 stamp=$(date +%Y%m%d-%H%M%S)
@@ -34,5 +34,5 @@ find "$BACKUP_DIR" -name 'rafiq-*.dump' -mtime "+$KEEP_DAYS" -delete
 find "$BACKUP_DIR" -name 'notes-*.tgz' -mtime "+$KEEP_DAYS" -delete
 
 size=$(du -h "$dump" | cut -f1)
-echo "تم: $dump ($size)"
-echo "الاحتفاظ بآخر $KEEP_DAYS يوم في $BACKUP_DIR"
+echo "done: $dump ($size)"
+echo "keeping the last $KEEP_DAYS days in $BACKUP_DIR"

@@ -1,6 +1,6 @@
 [Unit]
-Description=Rafiq — personal Telegram assistant
-Documentation=file:/opt/rafiq/SERVER-DEPLOY.md
+Description=Rafiq - personal Telegram assistant
+Documentation=https://github.com/elrefaie/rafiq-open
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -16,7 +16,7 @@ Restart=always
 RestartSec=3
 TimeoutStopSec=20
 
-# تقليل الصلاحيات: الخدمة بتقرا بس من /opt/rafiq وبتكتب في /var/lib/rafiq
+# Least privilege: the service only reads /opt/rafiq and writes to /var/lib/rafiq
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
