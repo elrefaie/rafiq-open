@@ -1,6 +1,6 @@
-// اتجاه النص العربي في تليجرام: السطر اللي فيه عربي + اسم إنجليزي أو مسار بيتقلب
-// على المستخدم. الحل ثلاث علامات يونيكود: RLM في أول السطر، وعزل LRI…PDI حوالين
-// أي مقطع لاتيني عشان ما يقلبش ترتيب العربي حواليه.
+// Text direction in Telegram: a line mixing a right-to-left script with an English name or a path
+// comes out reversed for the reader. The fix is three Unicode marks: RLM at the start of the line,
+// and LRI...PDI isolation around any Latin run so it does not flip the order around it.
 const RLM = '\u200F';
 const LRI = '\u2066';
 const PDI = '\u2069';
@@ -8,8 +8,8 @@ const PDI = '\u2069';
 const ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const ASCII_RUN = /[\x20-\x7E]+/g;
 
-// بنعزل المقاطع اللاتينية بس، والمسافات على الأطراف تفضل بره العزل
-// عشان الكلمات ما تلزقش في بعضها.
+// Only the Latin runs are isolated, and the spaces at the edges stay outside the isolation
+// so words do not run into each other.
 function isolateAscii(line) {
   return line.replace(ASCII_RUN, (run) => {
     const lead = run.match(/^\s*/)[0];
@@ -20,10 +20,10 @@ function isolateAscii(line) {
   });
 }
 
-// السطور جوه بلوك كود أو بين `...` بتفضل زي ما هي: أي علامة جواها بتظهر في الكود.
+// Lines inside a code block or between backticks stay as they are: any mark inside would show up in the code.
 export function formatForRtl(text) {
   const value = String(text ?? '');
-  // الرسائل الإنجليزية الخالصة أو اللي مفيهاش عربي مبتتلمسش خالص.
+  // Plain English messages, or any message with no right-to-left script, are left untouched.
   if (!value || !ARABIC.test(value)) return value;
 
   const out = [];
@@ -39,7 +39,7 @@ export function formatForRtl(text) {
       continue;
     }
     if (line.startsWith(RLM)) {
-      out.push(line); // متظبط قبل كده
+      out.push(line); // already handled
       continue;
     }
     const pieces = line.split(/(`[^`]*`)/g);
