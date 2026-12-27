@@ -15,7 +15,7 @@ export function allowTelegramLink(links, raw) {
 }
 
 function undress(raw) {
-  let url = raw.replace(/[.,;!?،؛؟。]+$/u, '');
+  let url = raw.replace(/[.,;!?]+$/u, '');
   while (url.endsWith(')') && (url.match(/\)/g)?.length || 0) > (url.match(/\(/g)?.length || 0)) url = url.slice(0, -1);
   return url.replace(/\*+$/u, '');
 }
