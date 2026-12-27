@@ -1,18 +1,18 @@
-// الوسائط: فويس، صور، وملفات.
-// الملف ده هو المكان الوحيد اللي بيعرف إيه اللي بنقدر نقراه، وإزاي بنحوّله
-// لحاجة الموديل يفهمها، وإيه اللي بنقوله لصاحب البوت لما النوع مش مدعوم.
-// أي قناة جديدة (الويب مثلاً) هتستخدم نفس الدوال دي من غير ما تكرر المنطق.
+// Media: voice notes, images and files.
+// This file is the only place that knows what we can read, how we turn it
+// into something the model understands, and what we tell the bot owner when a type is not supported.
+// Any new channel (the web, for example) uses these same functions without repeating the logic.
 
-// تليجرام بيسمح للبوت ينزّل لحد 20 ميجا، وجيميناي بياخد 20 ميجا في الطلب كله.
-// 15 ميجا رقم آمن للاتنين.
+// Telegram lets the bot download up to 20 MB, and Gemini takes 20 MB for the whole request.
+// 15 MB is a safe number for both.
 export const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
 
-// صور الموبايل بتيجي ٣-٥ ميجا، والموديل بيحسبها توكنز كبيرة جدًا (413 عند جروق).
-// بنصغّرها قبل ما تتبعت: أقصى 1024px وJPEG بجودة معقولة، والبايتات بتقل كتير
-// من غير ما التفاصيل اللي محتاجينها تضيع.
+// Phone photos arrive at 3-5 MB, and the model counts them as very large token counts (413 from Groq).
+// We shrink them before sending: at most 1024px and JPEG at a reasonable quality, which cuts the bytes a lot
+// without losing the detail we need.
 export const MAX_IMAGE_BYTES = 220 * 1024;
 
-// أقصى عدد حروف بنبعتها من ملف نصي كبير. الباقي بيتقص وبيتقال للعضو.
+// Max characters sent from a large text file. The rest is cut and the member is told.
 const MAX_TEXT_CHARS = 60_000;
 
 const AUDIO_MIME = new Set([
@@ -70,20 +70,20 @@ const TEXT_MIME = new Set([
   'application/x-sh',
 ]);
 
-// تليجرام بيبعت ملفات كتير بـ application/octet-stream، فبنعرفها من الامتداد.
+// Telegram sends many files as application/octet-stream, so we identify them by extension.
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|ya?ml|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|sql|sh|ini|conf|log|env)$/i;
 
 const TYPE_LABEL = [
-  [/(\.docx?$)|(wordprocessingml)/i, 'وورد'],
-  [/(\.xlsx?$)|(spreadsheetml)/i, 'إكسل'],
-  [/(\.pptx?$)|(presentationml)/i, 'بوربوينت'],
-  [/(\.(zip|rar|7z|gz|tar)$)|(zip|compressed)/i, 'ملف مضغوط'],
-  [/(\.(exe|apk|dmg|msi)$)/i, 'ملف برنامج'],
-  [/^video\//i, 'فيديو'],
-  [/(\.(epub|mobi)$)/i, 'كتاب إلكتروني'],
+  [/(\.docx?$)|(wordprocessingml)/i, 'Word'],
+  [/(\.xlsx?$)|(spreadsheetml)/i, 'Excel'],
+  [/(\.pptx?$)|(presentationml)/i, 'PowerPoint'],
+  [/(\.(zip|rar|7z|gz|tar)$)|(zip|compressed)/i, 'compressed archive'],
+  [/(\.(exe|apk|dmg|msi)$)/i, 'installer'],
+  [/^video\//i, 'video'],
+  [/(\.(epub|mobi)$)/i, 'e-book'],
 ];
 
-// رسالة تليجرام → وصف موحّد للوسيط. بترجع null لو الرسالة مش فيها وسيط.
+// A Telegram message turns into one normalized description of the attachment. Returns null when there is no attachment.
 export function describeTelegramMedia(message) {
   if (!message) return null;
 
@@ -98,7 +98,7 @@ export function describeTelegramMedia(message) {
     };
   }
 
-  // تليجرام بيبعت الصورة بأكتر من مقاس، وآخر واحد في اللستة هو الأكبر.
+  // Telegram sends the image in several sizes, and the last one in the list is the largest.
   if (Array.isArray(message.photo) && message.photo.length) {
     const largest = message.photo[message.photo.length - 1];
     return {
@@ -120,7 +120,7 @@ export function describeTelegramMedia(message) {
     };
   }
 
-  // ملف صوتي مرفوع كـ audio (مش فويس مسجّل): بنتعامل معاه زي أي ملف.
+  // An audio file uploaded as audio (not a recorded voice note): we treat it like any file.
   if (message.audio) {
     return {
       kind: 'file',
@@ -134,7 +134,7 @@ export function describeTelegramMedia(message) {
   return null;
 }
 
-// الوسيط بيمشي في أي طريق: تفريغ صوت، قراءة، أو نوع مش مدعوم.
+// The attachment takes one route: voice transcription, reading, or an unsupported type.
 export function planFor({ kind, mimeType = '', fileName = '' }) {
   const mime = String(mimeType).toLowerCase().split(';')[0].trim();
 
@@ -152,45 +152,45 @@ export function planFor({ kind, mimeType = '', fileName = '' }) {
 }
 
 const PHOTO_PROMPT =
-  'دي صورة بعتها صاحبك. بص عليها كويس ورد على اللي فيها بالعامية المصرية. لو فيها كلام أو أرقام أو تفاصيل مهمة، اقراها واذكرها.';
+  'This is an image the owner sent. Look at it closely and answer what is in it, in English. If it contains text, numbers or important details, read them and mention them.';
 
 const AUDIO_PROMPT =
-  'ده تسجيل صوتي بعته صاحبك. اسمعه ورد على اللي فيه بالعامية المصرية.';
+  'This is a voice recording the owner sent. Listen to it and answer what is in it, in English.';
 
 function filePrompt(fileName) {
-  return `ده ملف «${fileName}» بعته صاحبك. اقرا محتواه ورد على اللي فيه بالعامية المصرية. لو فيه حاجات مهمة زي تواريخ أو مبالغ أو أسماء، اذكرها.`;
+  return `This is the file "${fileName}" the owner sent. Read its content and answer what is in it, in English. If there are important things such as dates, amounts or names, mention them.`;
 }
 
-// بترجع نص جاهز يتقال للمستخدم بدل ما الموديل يتنده.
+// Returns ready text to show the user instead of calling the model.
 export function unsupportedMessage(fileName, mimeType = '') {
   const label = TYPE_LABEL.find(([pattern]) => pattern.test(fileName) || pattern.test(mimeType))?.[1];
-  const name = fileName ? `«${fileName}»` : 'الملف ده';
+  const name = fileName ? `"${fileName}"` : 'this file';
   const kind = label ? ` (${label})` : '';
-  return `مش قادر أقرا ${name}${kind}. ابعتلي الملف PDF أو نص عادي، أو صورة منه، وأنا أرد على اللي فيه.`;
+  return `I cannot read ${name}${kind}. Send it as a PDF or plain text, or a photo of it, and I will answer what is in it.`;
 }
 
 export function tooBigMessage(fileName, sizeBytes) {
   const mb = Math.round((Number(sizeBytes) || 0) / (1024 * 1024));
-  const name = fileName ? `«${fileName}»` : 'الملف';
-  return `${name} حجمه ${mb > 0 ? `${mb} ميجا` : 'كبير'}، وأنا بقرا لحد ${MAX_MEDIA_BYTES / (1024 * 1024)} ميجا. ابعت الجزء المهم منه أو صورته.`;
+  const name = fileName ? `"${fileName}"` : 'the file';
+  return `${name} is ${mb > 0 ? `${mb} MB` : 'large'}, and I read up to ${MAX_MEDIA_BYTES / (1024 * 1024)} MB. Send the important part or a photo of it.`;
 }
 
-// الملف النصي بيتحول لنص عادي الموديل يقراه.
+// A text file becomes plain text the model can read.
 export function textPart(buffer, fileName) {
   const raw = buffer.toString('utf8').replace(/\u0000/g, '');
   const cut = raw.length > MAX_TEXT_CHARS;
   const body = cut ? raw.slice(0, MAX_TEXT_CHARS) : raw;
-  const note = cut ? `\n\n[الملف أطول من كده. ده أول ${MAX_TEXT_CHARS} حرف]` : '';
-  return { type: 'text', text: `محتوى الملف «${fileName}»:\n\n${body}${note}` };
+  const note = cut ? `\n\n[The file is longer than this. This is the first ${MAX_TEXT_CHARS} characters]` : '';
+  return { type: 'text', text: `File content "${fileName}»:\n\n${body}${note}` };
 }
 
-// صورة أو PDF أو صوت: بيتحول لـ inline data (base64) زي ما الموديل بيطلب.
+// An image, PDF or audio becomes inline data (base64) as the model asks.
 export function inlinePart(mimeType, buffer) {
   return { type: 'inline', mimeType, data: buffer.toString('base64') };
 }
 
 
-// تصغير الصورة بـffmpeg-static (موجود مع الحزمة) قبل ما تروح للموديل.
+// Shrinking the image with ffmpeg-static (shipped with the package) before it reaches the model.
 export async function shrinkImage(buffer, { maxBytes = MAX_IMAGE_BYTES } = {}) {
   if (!Buffer.isBuffer(buffer) || buffer.length <= maxBytes) return buffer;
   try {
