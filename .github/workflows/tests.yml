@@ -1,5 +1,5 @@
-# التستات بتشتغل هنا مش جوه الخدمة: الخطة المجانية على Render مش حمل git clone
-# وتشغيل ٩٩ تست جوه نفس الكونتينر. رفيق بيدمج بس لما التشغيل ده يبقى أخضر.
+# The tests run here, not inside the service: the free Render plan cannot handle a git clone
+# and a full test run inside the same container. Rafiq only merges when this run is green.
 name: tests
 
 on:
