@@ -1,6 +1,6 @@
-// طبقة الخدمة الوحيدة للرد. أي قناة جديدة (تليجرام دلوقتي، وواجهة الويب والـ API بعدين)
-// بتنادي الدالة دي وبس، فمفيش منطق مكرر في كل قناة.
-// media اختياري: أجزاء وسيط (صورة/PDF/ملف) بتتبعت للموديل مع الرسالة.
+// The single service layer for replies. Any new channel (Telegram now, the web app and the API later)
+// calls this function only, so no logic is repeated per channel.
+// media is optional: attachment parts (image/PDF/file) sent to the model with the message.
 import { runAgent } from './agent.js';
 
 // Web and Telegram share a thread. Within this worker, finish each turn
