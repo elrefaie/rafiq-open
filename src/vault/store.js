@@ -144,8 +144,8 @@ export function clearSecretCache(userId) {
   else secretCache.clear();
 }
 
-// بيتنادى من db.query على أي INSERT في messages: بيمسح الباسورد من نص الرسالة
-// قبل ما تتخزن، سواء كان شكله تسليم بيانات دخول أو سر معروف في الخزنة.
+// Called from db.query on any INSERT into messages: removes the password from the message text
+// before it is stored, whether it looks like a credential handover or a known secret in the vault.
 export async function scrubMessageParams(params) {
   if (!Array.isArray(params) || params.length < 3) return params;
   const userId = Number(params[0]);
@@ -155,7 +155,7 @@ export async function scrubMessageParams(params) {
   try {
     cleaned = scrubKnown(cleaned, await knownSecrets(userId));
   } catch {
-    // لو الخزنة مقفولة، التنظيف بالشكل لسه شغال.
+    // If the vault is locked, the pattern-based scrub still runs.
   }
   if (cleaned === content) return params;
   const next = [...params];
