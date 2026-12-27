@@ -1,6 +1,6 @@
-// الملاحظات: Postgres هو المصدر، وكل ملاحظة بتتكتب كمان كملف Markdown.
-// ملفات الـ Markdown بتتعاد كتابتها كلها مع كل تشغيل، فلو السيرفر مسح الملفات
-// (Railway بيعمل كده من غير Volume) الداتابيز بترجّعها تاني.
+// Notes: Postgres is the source, and every note is also written as a Markdown file.
+// The Markdown files are rewritten on every run, so if the server wipes them (hosting platforms do
+// that without a volume) the database restores them.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -45,7 +45,7 @@ export async function writeNoteFile(note) {
   }
 }
 
-// مسح ملف الملاحظة لما تتحذف من الداتابيز، عشان ما تفضلش نسخة ميتة على القرص.
+// Remove the note's file when it is deleted from the database, so no dead copy stays on disk.
 export async function removeNoteFile(slug) {
   if (!slug) return false;
   try {
