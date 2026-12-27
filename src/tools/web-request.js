@@ -1,7 +1,7 @@
-// طلب HTTP مباشر من كود رفيق نفسه، بجلسة كوكيز بتتحفظ لكل موقع.
-// ده اللي بيخلي رفيق يفتح بوابة محمية بتسجيل دخول (زي DTB) بدل ما يقول
-// «مش قادر أوصل». الحمايات: ممنوع أي عنوان داخلي أو محلي، أقصى تحويلين،
-// ١٥ ثانية مهلة، ٢ ميجا رد، ولصاحب الحساب بس.
+// A direct HTTP request from Rafiq's own code, with a cookie session kept per site.
+// This is what lets Rafiq open a portal that sits behind a login (like a supplier portal) instead of
+// saying "I can't reach it". The guards: no internal or local address, at most two redirects,
+// a 15-second timeout, a 2 MB response, and the account owner only.
 import { logger } from '../logger.js';
 import { query } from '../db.js';
 
@@ -10,7 +10,7 @@ const TIMEOUT_MS = 15_000;
 const MAX_REDIRECTS = 2;
 const SESSION_KEY = 'web_sessions';
 
-// عنوان داخلي أو محلي؟ (منع SSRF)
+// Internal or local address? (SSRF guard)
 export function blockedHost(host) {
   const raw = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!raw) return true;
@@ -66,7 +66,7 @@ async function absorbCookies(origin, headers) {
   await saveJar(jar);
 }
 
-// حقول الفورم: من غيرها الموديل مش عارف يبعت تسجيل الدخول صح.
+// Form fields: without them the model cannot send a login correctly.
 export function parseForms(html) {
   const forms = [];
   const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
@@ -84,7 +84,7 @@ export function parseForms(html) {
       if (!name) continue;
       const type = ((raw.match(/type\s*=\s*["']([^"']*)["']/i) || [])[1] || 'text').toLowerCase();
       const value = (raw.match(/value\s*=\s*["']([^"']*)["']/i) || [])[1] || '';
-      // قيمة خانة الباسورد ماتترجّعش في الرد أبدًا
+      // The password field value is never returned in the response
       fields.push({ name, type, value: type === 'password' ? '' : value.slice(0, 80) });
     }
     forms.push({ action, method, fields });
@@ -108,21 +108,21 @@ function textOf(html) {
 }
 
 async function single(args = {}, ctx = {}) {
-  if (ctx?.role !== 'owner') return { ok: false, error: 'الأداة دي لصاحب الحساب بس.' };
+  if (ctx?.role !== 'owner') return { ok: false, error: 'This tool is for the account owner only.' };
   let current;
   try {
     current = new URL(String(args.url || '').trim());
   } catch {
-    return { ok: false, error: 'محتاج رابط كامل يبدأ بـhttp:// أو https://' };
+    return { ok: false, error: 'A full URL starting with http:// or https:// is needed' };
   }
-  if (!['http:', 'https:'].includes(current.protocol)) return { ok: false, error: 'البروتوكول لازم http أو https بس.' };
+  if (!['http:', 'https:'].includes(current.protocol)) return { ok: false, error: 'The protocol must be http or https only.' };
 
   const method = String(args.method || 'GET').toUpperCase();
   let redirects = 0;
   const started = Date.now();
   while (true) {
     if (blockedHost(current.hostname)) {
-      return { ok: false, error: `العنوان ${current.hostname} داخلي أو محلي، وممنوع من الأداة.` };
+      return { ok: false, error: `The address ${current.hostname} is internal or local, which this tool refuses.` };
     }
     const origin = current.origin;
     const jar = await loadJar();
@@ -149,7 +149,7 @@ async function single(args = {}, ctx = {}) {
     } catch (err) {
       const message = String(err?.message || err).slice(0, 160);
       logger.error('web request failed', err, { source: 'tools.web_request', url: current.href, method });
-      return { ok: false, attempted: true, url: current.href, method, error: `الطلب فشل: ${message}`, ms: Date.now() - started };
+      return { ok: false, attempted: true, url: current.href, method, error: `Request failed: ${message}`, ms: Date.now() - started };
     }
     await absorbCookies(origin, res.headers);
     logger.info('web request', { source: 'tools.web_request', url: current.href, method, status: res.status, ms: Date.now() - started });
@@ -160,7 +160,7 @@ async function single(args = {}, ctx = {}) {
       try {
         current = new URL(location, current);
       } catch {
-        return { ok: false, attempted: true, status: res.status, url: current.href, error: 'التحويل في الرد مش عنوان صالح.' };
+        return { ok: false, attempted: true, status: res.status, url: current.href, error: 'The redirect in the response is not a valid address.' };
       }
       continue;
     }
@@ -191,23 +191,23 @@ async function single(args = {}, ctx = {}) {
   }
 }
 
-// سلسلة فورم في استدعاء واحد: اقرا الصفحة، خد الكوكيز والحقول المخفية،
-// وابعت الـPOST على طول بنفس الجلسة. الـchecksum في APEX بيبوظ لو الفورم
-// والـPOST من جلستين مختلفتين.
+// A form chain in one call: read the page, take the cookies and hidden fields,
+// and send the POST straight away on the same session. The checksum on a portal like that
+// breaks if the form and the POST come from two different sessions.
 export async function webRequest(args = {}, ctx = {}) {
-  // لو فيه form ومفيش method، ده تسجيل دخول: اقرا الصفحة وابعت الفورم في نفس
-  // الاستدعاء. كده الموديل مش محتاج يفتكر يبعت submit_form.
+  // If there is a form and no method, this is a login: read the page and send the form in the same
+  // call. That way the model does not have to remember to send submit_form.
   const wantsChain = args?.submit_form === true || (args?.form && !args?.method);
   if (!wantsChain) return single(args, ctx);
   const first = await single({ url: args.url, method: 'GET' }, ctx);
   if (!first?.ok) return { ...first, chain: [{ url: first?.url, status: first?.status ?? null, error: first?.error || null }] };
   const form = (first.forms || [])[0];
-  if (!form) return { ...first, error: 'مفيش فورم في الصفحة دي عشان يتبعت.' };
+  if (!form) return { ...first, error: 'There is no form on this page to send.' };
   let action;
   try {
     action = new URL(form.action || first.url, first.url).href;
   } catch {
-    return { ...first, error: 'أكشن الفورم مش عنوان صالح.' };
+    return { ...first, error: 'The form action is not a valid address.' };
   }
   const body = {};
   for (const field of form.fields || []) body[field.name] = field.value ?? '';
