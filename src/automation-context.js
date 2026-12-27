@@ -1,5 +1,5 @@
-// سياق التشغيل المجدول: بنعلّم الأدوات إن اللي بينادي عليها أوتوميشن مش إنسان،
-// فمسموح له بالقراءة بس — أي حاجة بتكتب أو بتبعت أو بتجيب محتوى من بره ممنوعة.
+// Scheduled-run context: the tools are told that an automation, not a human, is calling them, so
+// only reading is allowed - anything that writes, sends or fetches outside content is refused.
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 const store = new AsyncLocalStorage();
@@ -12,7 +12,7 @@ export function isAutomation() {
     return Boolean(store.getStore()?.automation);
 }
 
-// القراءة بس. مفيش كتابة، مفيش إرسال لحد، مفيش كود، مفيش لينكات ولا ملفات بتيجي بأوامر.
+// Reading only. No writing, no sending to anyone, no code, no links and no files fetched on command.
 const READ_ONLY = new Map([
     ['notes', ['search']],
     ['manage', ['list']],
