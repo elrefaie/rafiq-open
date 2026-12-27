@@ -20,7 +20,7 @@ pool.on('error', (err) => logger.error('postgres pool error', err, { source: 'db
 export async function query(text, params = []) {
   try {
     let finalParams = params;
-    // أي رسالة بتتخزن في messages بتتنضف من الباسوردات قبل الحفظ (خزنة رفيق).
+    // Any message stored in messages is scrubbed of passwords before saving (Rafiq's vault).
     if (Array.isArray(params) && params.length >= 3 && /insert\s+into\s+messages/i.test(String(text))) {
       try {
         const { scrubMessageParams } = await import('./vault/store.js');
@@ -36,7 +36,7 @@ export async function query(text, params = []) {
   }
 }
 
-// يشتغل مع كل تشغيل. كل الجداول IF NOT EXISTS فمفيش خطر تكرار.
+// Runs on every start. Every table is IF NOT EXISTS, so repeating it is safe.
 export async function migrate() {
   const schema = await fs.readFile(path.join(here, '..', 'db', 'schema.sql'), 'utf8');
   await pool.query(schema);
