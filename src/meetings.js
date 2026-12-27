@@ -242,7 +242,7 @@ async function translateSegments(segments) {
   const numbered = segments.map((seg, i) => `${i + 1}. ${seg.text}`).join('\n');
   const data = await geminiJson({
     system: TRANSLATE_SYSTEM,
-    parts: [{ text: `ترجم السطور دي للعربي المصري، وReturn JSON only in this shape:\n{"lines":[{"i":1,"ar":"the translation"}]}\n\n${numbered}` }],
+    parts: [{ text: `Translate these lines into English, and Return JSON only in this shape:\n{"lines":[{"i":1,"ar":"the translation"}]}\n\n${numbered}` }],
     maxOutputTokens: 16384,
   });
   const map = new Map((Array.isArray(data.lines) ? data.lines : []).map((line) => [Number(line.i), String(line.ar || '').trim()]));
@@ -674,17 +674,17 @@ async function finalizeMeeting(meetingId) {
   logger.info('meeting finalized', { source: 'meetings.finalize', meeting_id: meetingId, lines: lines.length, speakers: speakers.length });
 }
 
-// تنضيف الأسماء: أي شكل من أسماء صاحب الحساب الموديل بيكتبه في التحليل بيتحوّل
-// لضمير. القاعدة: مفيش اسم يظهر لمستخدم ما أكّدوش بنفسه — والملخص والنقاط
-// نصوص الموديل، فبتتمرر على التنضيف ده مهما كتب. النداء «يا فلان» بيبقى «أنت»،
-// وغير النداء بيبقى «حضرتك» عشان الجملة تفضل مصرية طبيعية.
+// Name scrubbing: any form of the account owner name that the model writes in the analysis becomes
+// a pronoun. The rule: no name appears to a user who did not confirm it - and the summary and points are
+// model text, so they always pass through this scrubbing whatever it wrote. A direct address to the owner becomes
+// "you", and so does any other mention, so the sentence stays natural.
 function aliasPattern(alias, vocative) {
-  const map = { 'ا': '[أإآا]', 'ي': '[يى]', 'ه': '[هة]' };
+  const map = {}; // English names have no letter variants to fold
   const body = [...alias]
     .map((ch) => (map[ch] || ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + '[\u064B-\u0652\u0670\u0640]*')
     .join('');
-  const lead = vocative ? '(?:يا\\s+)' : '';
-  return new RegExp(`(^|[\\s(\\[«"',])(?:${lead})${body}(?=$|[\\s)\\]»"',]|[،؛:.!؟-])`, 'giu');
+  const lead = vocative ? '(?:hey\\s+)' : '';
+  return new RegExp(`(^|[\\s(\\["',])(?:${lead})${body}(?=$|[\\s)\\]"',]|[.;:!?-])`, 'giu');
 }
 
 export function scrubOwnerNames(value) {
@@ -693,22 +693,22 @@ export function scrubOwnerNames(value) {
   const aliases = ownerAliases().filter(Boolean).sort((a, b) => b.length - a.length);
   for (const alias of aliases) {
     const latin = /[a-z]/i.test(alias);
-    out = out.replace(aliasPattern(alias, true), latin ? '$1you' : '$1أنت');
-    out = out.replace(aliasPattern(alias, false), latin ? '$1you' : '$1حضرتك');
+    out = out.replace(aliasPattern(alias, true), '$1you');
+    out = out.replace(aliasPattern(alias, false), '$1you');
   }
   return out
-    .replace(/\(\s*أنت\s*\)/g, 'أنت')
+    .replace(/\(\s*you\s*\)/g, 'you')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
 
-const ANALYSIS_SYSTEM = `انت بتحلل اجتماع بالعامية المصرية لصاحب الاجتماع.
-المطلوب منك: تلخّص أهم اللي اتقال، وتطلّع النقاط اللي اتكلموا فيها، وتقول لكل نقطة: هل وراها شغل محدد لازم يتعمل (قابلة للتنفيذ) ولا مجرد كلام/معلومة/رأي.
-خليك أمين: لو النقطة عامة أو مجرد رأي، خليها غير قابلة للتنفيذ. لو فيها التزام أو مهمة أو قرار محتاج خطوة، خليها قابلة للتنفيذ.
-اكتب بالعامية المصرية، مختصر وواضح، من غير مبالغة ولا كلام إنشاء.`;
+const ANALYSIS_SYSTEM = `You analyse a meeting transcript for the person who owns the meeting.
+Your job: summarise the most important things said, pull out the points that were discussed, and say for each point whether it carries specific work that has to be done (actionable) or is just talk, information or opinion.
+Stay honest: if a point is general or just an opinion, mark it not actionable. If it holds a commitment, a task or a decision that needs a step, mark it actionable.
+Write in clear, plain English, brief and concrete, with no exaggeration and no filler.`;
 
 function transcriptText(lines, speakers) {
-  // التحليل بيتعمل على الترجمة العربية لو موجودة، ولو مفيش بياخد النص الأصلي.
+  // The analysis runs on the English translation when there is one, and otherwise on the original text.
   return lines
     .map((line) => `[${Math.floor(line.at / 60)}:${String(line.at % 60).padStart(2, '0')}] ${speakerName(speakers, line.speaker)}: ${line.ar || line.text}`)
     .join('\n');
@@ -724,34 +724,34 @@ async function analyzeMeeting(meetingId) {
   const who = speakers.map((s) => ({ label: s.label, name: speakerName(speakers, s.label), voice: s.voice }));
   const prompt = `${ownerIdentityHint()}
 
-ودي قايمة المتحدثين في الاجتماع:
+And this is the list of speakers in the meeting:
 ${JSON.stringify(who)}
 
-ودي تفريغ الاجتماع كامل:
+And this is the full meeting transcript:
 """
 ${text.slice(0, 120000)}
 """
 
 Return JSON only in this shape:
 {
- "summary": "ملخص من ٤ لـ٨ سطور: الموضوع، اللي اتقرر، واللي مفتوح",
+ "summary": "a summary of 4 to 8 lines: the subject, what was decided, and what is still open",
  "points": [
-   {"text":"النقطة بكلامك المختصر","speaker":"اسم المتحدث اللي قالها","kind":"decision|action|info|risk","actionable":true,"why":"ليه قابلة للتنفيذ أو لأ","owner":"مين المسؤول لو اتذكر وإلا فاضي","due":"الموعد لو اتذكر وإلا فاضي"}
+   {"text":"the point in your own short words","speaker":"the name of the speaker who said it","kind":"decision|action|info|risk","actionable":true,"why":"why it is actionable or not","owner":"who owns it if mentioned, otherwise empty","due":"the due date if mentioned, otherwise empty"}
  ],
- "decisions": ["القرارات اللي اتاخدت"],
- "open": ["اللي لسه محتاج قرار أو متابعة"]
+ "decisions": ["the decisions that were made"],
+ "open": ["what still needs a decision or follow-up"]
 }
-من ٥ لـ٢٥ نقطة، الأهم الأول، وكل نقطة لازم تكون من كلام الاجتماع فعلاً مش من عندك.
-قواعد الأسماء (مهمة جدًا):
-- متكتبش اسم صاحب الاجتماع في أي مكان (لا الملخص ولا النقاط ولا القرارات). لو هو اللي قال الحاجة، اكتب «أنت» أو «صاحب الاجتماع».
-- أسماء المتحدثين هي اللي في القايمة فوق بس. ممنوع تخترع اسم لأي متحدث أو تكتب اسم سمعته في الكلام.`;
+5 to 25 points, most important first, and every point must come from what was actually said in the meeting, not from you.
+Name rules (very important):
+- Never write the meeting owner name anywhere (not the summary, not the points, not the decisions). If they said it, write "you" or "the meeting owner".
+- Only the speaker names in the list above exist. Never invent a name for a speaker or write a name you heard in the speech.`;
   const data = await geminiJson({
     system: ANALYSIS_SYSTEM,
     parts: [{ text: prompt }],
     maxOutputTokens: 16384,
   });
-  // الأسماء المؤكدة بس هي اللي ليها وجود. أي اسم تاني الموديل كتبه بنفسه
-  // بيتشال، والمتحدث يفضل بالرقم بتاعه.
+  // Only confirmed names exist. Any other name the model wrote by itself
+  // is removed, and the speaker stays with their number.
   const confirmed = new Set(speakers.map((sp) => speakerName(speakers, sp.label)).filter(Boolean));
   const confirmedLabels = new Set(speakers.map((sp) => sp.label));
   const cleanName = (value) => {
@@ -763,9 +763,9 @@ Return JSON only in this shape:
   const points = (Array.isArray(data.points) ? data.points : []).map((p) => {
     const speaker = cleanName(p?.speaker);
     let owner = cleanName(p?.owner);
-    // «أنا» بتتحسب بس لما المتحدث نفسه مؤكد إنه صاحب الحساب — مش من تخمين الموديل.
+    // "I" only counts when the speaker is confirmed to be the account owner - not from a model guess.
     const mine = isOwnerName(speaker);
-    if (mine) owner = 'أنت';
+    if (mine) owner = 'you';
     else if (isOwnerName(owner)) owner = '';
     return {
       text: scrubOwnerNames(String(p?.text || '').trim()),
@@ -789,7 +789,7 @@ Return JSON only in this shape:
     "UPDATE meetings SET status = 'ready', summary = $2, analysis = $3, error = NULL, updated_at = now() WHERE id = $1",
     [meetingId, analysis.summary, JSON.stringify(analysis)],
   );
-  // الالتزامات اللي على صاحب الحساب بتتحول مهام في رفيق (مرة واحدة لكل نقطة).
+  // Commitments that belong to the account owner become tasks in Rafiq (once per point).
   try {
     const { rows: ownerRows } = await query(
       `SELECT m.user_id FROM meetings m WHERE m.id = $1`,
@@ -826,10 +826,10 @@ export async function deleteMeeting(userId, meetingId) {
   await fs.rm(dirFor(meetingId), { recursive: true, force: true }).catch(() => {});
 }
 
-// إعادة معالجة من الصوت الأصلي: بنرجع كل الأجزاء pending وبنسيب الصوت زي ما هو.
-// trim=false معناها «من غير قص سكوت» — المسار الكامل بدون أي حذف.
-// حالة الصوت الأصلي: بنسأل الديسك مش الداتا، لأن /tmp بيتمسح مع أي إعادة نشر
-// وأعمدة file_path بتفضل موجودة. الصفحة بتستخدمها عشان ماتعرضش زرار مش شغال.
+// Reprocessing from the original audio: every chunk goes back to pending and the audio stays as it is.
+// trim=false means no silence trimming - the full path with nothing removed.
+// The state of the original audio: we ask the disk, not the database, because /tmp is wiped on any redeploy
+// while the file_path columns stay behind. The page uses this so it does not show a dead button.
 export async function audioStatus(meetingId) {
   const { rows } = await query(
     'SELECT idx, file_path FROM meeting_chunks WHERE meeting_id = $1 AND file_path IS NOT NULL ORDER BY idx',
@@ -851,18 +851,18 @@ export async function reprocessMeeting(meetingId, { trim = true } = {}) {
     `SELECT count(*)::int AS total FROM meeting_chunks WHERE meeting_id = $1`,
     [meetingId],
   );
-  if (!rows[0]?.total) return { ok: false, error: 'مفيش أجزاء صوت متخزنة للاجتماع ده.' };
-  // عمود file_path بيفضل في الداتا حتى بعد ما الملف نفسه يروح (إعادة نشر
-  // السيرفر بتمسح /tmp). فبنشوف الملفات على الديسك قبل أي حاجة: من غير الفحص
-  // ده كنا بنصفّر الملخص والنقاط وبعدين كل جزء يفشل، يعني بنضيّع اجتماع سليم.
+  if (!rows[0]?.total) return { ok: false, error: 'No audio chunks are stored for this meeting.' };
+  // The file_path column stays in the database even after the file itself is gone (a redeploy
+  // wipes /tmp). So we check the files on disk first: without that check
+  // we would clear the summary and the points and then every chunk would fail, losing a healthy meeting.
   const audio = await audioStatus(meetingId);
-  if (!audio.total) return { ok: false, error: 'الصوت الأصلي مش موجود (السيرفر اتعمله إعادة نشر).' };
+  if (!audio.total) return { ok: false, error: 'The original audio is gone (the server was redeployed).' };
   if (audio.missing.length) {
     return {
       ok: false,
       error: audio.missing.length === audio.total
-        ? 'الصوت الأصلي مش موجود على السيرفر (اتشال بعد إعادة النشر أو بعد ٤٨ ساعة)، فمينفعش نعيد المعالجة. الملخص والنقاط اللي موجودين هما آخر نسخة سليمة.'
-        : `الصوت الأصلي ناقص: ${audio.missing.length} من ${audio.total} جزء مش موجود. مش هنعيد المعالجة عشان ما نضيّعش النص الحالي.`,
+        ? 'The original audio is gone from the server (removed after a redeploy or after 48 hours), so it cannot be reprocessed. The summary and points you have are the last sound version.'
+        : `The original audio is incomplete: ${audio.missing.length} of ${audio.total} chunks are missing. We will not reprocess, so the current transcript is not lost.`,
     };
   }
   await query(
@@ -879,7 +879,7 @@ export async function reprocessMeeting(meetingId, { trim = true } = {}) {
   return { ok: true };
 }
 
-// الصوت الأصلي بيتخزن لحد ٤٨ ساعة (وبحد أقصى للحجم)، وبعد كده بيتشال تلقائي.
+// The original audio is kept for up to 48 hours (with a size cap), then removed automatically.
 export async function pruneAudio({ keepHours = 48, maxMb = 600 } = {}) {
   try {
     const { rows } = await query(
@@ -888,7 +888,7 @@ export async function pruneAudio({ keepHours = 48, maxMb = 600 } = {}) {
       [String(keepHours)],
     );
     for (const row of rows) await fs.rm(dirFor(row.id), { recursive: true, force: true }).catch(() => {});
-    // حد أقصى للحجم: بنمسح الأقدم الأول
+    // Size cap: the oldest is removed first
     const { rows: dirs } = await query(
       "SELECT id FROM meetings WHERE status IN ('ready','failed') ORDER BY id DESC",
     );
@@ -919,7 +919,7 @@ export async function requeue(meetingId) {
   kick();
 }
 
-// ---------- الحلقة اللي بتشتغل في الخلفية ----------
+// ---------- The background loop ----------
 
 let pumping = false;
 let kickTimer = null;
@@ -945,7 +945,7 @@ export async function pump() {
       if (!rows.length) break;
       const result = await processChunk(rows[0]);
       if (result && result.deferred) {
-        // بنستنى دقيقة قبل ما نعيد المحاولة، عشان ما نضربش الموديل وهو مضغوط.
+        // We wait a minute before retrying, so we do not hit the model while it is loaded.
         setTimeout(() => kick(), 60_000);
         break;
       }
@@ -987,10 +987,10 @@ export async function pump() {
   }
 }
 
-// مع كل تشغيل: أي اجتماع كان بيتفرّغ وقت إعادة التشغيل بنكمّل عليه.
+// On every start: any meeting that was transcribing when the process restarted is resumed.
 export async function resumeOnBoot() {
   await query(
-    "UPDATE meeting_chunks SET status = 'failed', error = 'السيرفر اتعمله إعادة تشغيل قبل التفريغ' WHERE status = 'pending' AND file_path IS NOT NULL AND created_at < now() - interval '1 hour'",
+    "UPDATE meeting_chunks SET status = 'failed', error = 'the server restarted before transcription' WHERE status = 'pending' AND file_path IS NOT NULL AND created_at < now() - interval '1 hour'",
   ).catch(() => {});
   pruneAudio().catch(() => {});
   kick();
