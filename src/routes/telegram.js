@@ -32,7 +32,7 @@ async function webhook(req, res) {
     logger.error('failed to record update', err, { source: 'server.webhook' });
   }
 
-  // تليجرام لازم ياخد 200 بسرعة، والتنفيذ بيحصل بعده.
+  // Telegram needs a quick 200, and the work happens after it.
   sendJson(res, 200, { ok: true });
   processUpdate(update).catch((err) =>
     logger.error('update processing failed', err, { source: 'server.webhook' }),
