@@ -1,6 +1,6 @@
-// POST JSON مع إعادة محاولة للحالات المؤقتة (429/503/5xx).
-// الخطة المجانية لـ Gemini بترفض الطلبات المتزاحمة بـ 429، فمن غير كده أي رد
-// سريع ورا التاني بيقع.
+// A JSON POST with retries for transient states (429/503/5xx).
+// Gemini's free tier rejects concurrent requests with 429, so without this any quick reply after
+// another one fails.
 const RETRYABLE = new Set([429, 500, 502, 503, 504]);
 
 export async function postJson(url, { headers = {}, body, timeoutMs = 60_000 } = {}, { retries = 2 } = {}) {
