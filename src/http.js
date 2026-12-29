@@ -1,4 +1,4 @@
-// أدوات HTTP مشتركة لكل الراوتس.
+// Shared HTTP helpers for every route.
 export const MAX_BODY = 1_000_000;
 
 export function sendJson(res, status, body) {

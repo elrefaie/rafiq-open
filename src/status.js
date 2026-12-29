@@ -1,5 +1,6 @@
-// أمر /status: صورة سريعة عن صحة الخدمة والمزوّدين. الأرقام تقديرية لأنها من
-// إعدادات الخدمة وحصة المزوّدين الخارجية، مش قياس مباشر لكل طلب.
+// The /status command: a quick picture of service and provider health. The numbers are estimates
+// because they come from the service settings and the providers' own external quota, not from
+// measuring every request.
 import { config } from './config.js';
 import { healthSnapshot } from './db.js';
 import { activeProviders, chainFor } from './llm/index.js';
@@ -11,21 +12,21 @@ export async function buildStatus() {
   const counts = snapshot?.counts || {};
 
   const lines = [
-    '📊 حالة رفيق',
+    '📊 Rafiq status',
     '',
-    `المزوّدين المتظبطين: ${providers.length ? providers.join('، ') : 'مفيش'}`,
-    `الكود: ${chainFor('code').join(' → ') || '—'}`,
-    `المحادثة: ${chainFor('chat').join(' → ') || '—'}`,
-    `الوسائط: ${chainFor('vision').join(' → ') || '—'}`,
-    `الفيديو: ${configuredProviders().join('، ') || 'مفيش'}`,
-    `البحث: ${config.search.tavilyKey ? 'Tavily' : 'مفيش'}`,
+    `Providers configured: ${providers.length ? providers.join(', ') : 'none'}`,
+    `Code: ${chainFor('code').join(' -> ') || '-'}`,
+    `Chat: ${chainFor('chat').join(' -> ') || '-'}`,
+    `Media: ${chainFor('vision').join(' -> ') || '-'}`,
+    `Video: ${configuredProviders().join(', ') || 'none'}`,
+    `Search: ${config.search.tavilyKey ? 'Tavily' : 'none'}`,
     '',
-    `قاعدة البيانات: ${snapshot?.db_ok ? 'تمام' : 'مش متاحة'} (${snapshot?.latency_ms ?? '—'}ms)`,
-    `مستخدمين: ${counts.users ?? '—'} · رسايل: ${counts.messages ?? '—'}`,
-    `ملاحظات: ${counts.notes ?? '—'} · تذكيرات مستنية: ${counts.pending_reminders ?? '—'}`,
-    `مشاريع مستقل متسجلة: ${counts.job_posts ?? '—'} · أخطاء ٢٤ ساعة: ${counts.errors_24h ?? '—'}`,
+    `Database: ${snapshot?.db_ok ? 'ok' : 'unavailable'} (${snapshot?.latency_ms ?? '-'}ms)`,
+    `Users: ${counts.users ?? '-'} · Messages: ${counts.messages ?? '-'}`,
+    `Notes: ${counts.notes ?? '-'} · Pending reminders: ${counts.pending_reminders ?? '-'}`,
+    `Freelance projects recorded: ${counts.job_posts ?? '-'} · Errors in 24h: ${counts.errors_24h ?? '-'}`,
     '',
-    'الأرقام دي تقديرية: حصص المزوّدين المجانية عندهم مش عندي، واللي بيتقاس هنا هو الاستهلاك عندنا.',
+    'These numbers are estimates: the free quotas belong to the providers, and what is measured here is our own usage.',
   ];
   return lines.join('\n');
 }

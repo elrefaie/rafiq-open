@@ -1,6 +1,6 @@
-// لوحة «كل حاجة وصلت لفين»: نفس بيانات منجز (monjaz_tasks + monjaz_items)،
-// بس معروضة كحالة: اللي محتاج المالك، اللي واقف، وبعدين كل مشروع بنسبته.
-// مفيش أي مصدر بيانات تاني — لو منجز اتملى من الشيت، اللوحة بتتملى معاه.
+// The "where things stand" board: the same Monjaz data (monjaz_tasks + monjaz_items),
+// shown as status instead: what needs the owner, what has stalled, then every project with its percentage.
+// There is no other data source - if Monjaz is filled from the sheet, the board fills with it.
 import { query } from '../db.js';
 import { logger } from '../logger.js';
 import { escapeHtml } from '../web/pages.js';
@@ -42,7 +42,7 @@ function sendHtml(res, status, html) {
 }
 
 function notFound(res) {
-  return sendHtml(res, 404, '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>404</title><p style="font-family:system-ui;padding:24px">الصفحة مش موجودة.</p></body></html>');
+  return sendHtml(res, 404, '<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><title>404</title><p style="font-family:system-ui;padding:24px">Page not found.</p></body></html>');
 }
 
 function daysSince(value) {
@@ -78,7 +78,7 @@ async function loadTasks() {
     return {
       id: task.id,
       title: task.title,
-      project: task.project || 'شخصي',
+      project: task.project || 'Personal',
       status: task.status,
       ownerKey: task.owner_key || '',
       owner: task.owner || '',
@@ -94,8 +94,8 @@ async function loadTasks() {
   });
 }
 
-// التاسك بيعتبر واقف لو لسه مفتوح وعمره ١٤ يوم أو أكتر وفيه نقط ناقصة،
-// أو عدّى عليه أسبوع ومفيش ولا نقطة اتقفلت فيه.
+// A task counts as stalled if it is still open, is 14 days old or more and has points left,
+// or a week has passed with nothing closed on it.
 function isStalled(task) {
   if (!task.isOpen || task.total === 0 || task.done === task.total) return false;
   if (task.age == null) return false;
@@ -116,26 +116,24 @@ function bar(percent, tone = '') {
 
 function itemList(task, code) {
   if (!task.openItems.length) {
-    return `<p class="bd-done">${escapeHtml(code === 'en' ? 'All points are done.' : 'كل النقط خلصت.')}</p>`;
+    return `<p class="bd-done">All points are done.</p>`;
   }
   const shown = task.openItems.slice(0, 4);
   const rest = task.openItems.length - shown.length;
   return `<ul class="bd-items">${shown
     .map((title) => `<li>${escapeHtml(title)}</li>`)
-    .join('')}${rest > 0 ? `<li class="bd-more">${escapeHtml(code === 'en' ? `+${rest} more` : `و${rest} كمان`)}</li>` : ''}</ul>`;
+    .join('')}${rest > 0 ? `<li class="bd-more">${escapeHtml(`+${rest} more`)}</li>` : ''}</ul>`;
 }
 
 function taskCard(task, code) {
-  const age = task.age == null ? '' : code === 'en' ? `${task.age}d` : `${task.age} يوم`;
+  const age = task.age == null ? '' : `${task.age}d`;
   return `<article class="bd-task">
     <header>
       <h3>${escapeHtml(task.title)}</h3>
-      <span class="bd-pct">${escapeHtml(String(task.percent))}٪</span>
+      <span class="bd-pct">${escapeHtml(String(task.percent))}%</span>
     </header>
     ${bar(task.percent)}
-    <p class="bd-meta">${escapeHtml(task.project)} · ${escapeHtml(
-      code === 'en' ? `${task.done}/${task.total} points` : `${task.done}/${task.total} نقطة`,
-    )}${age ? ` · ${escapeHtml(age)}` : ''}</p>
+    <p class="bd-meta">${escapeHtml(task.project)} · ${escapeHtml(`${task.done}/${task.total} points`)}${age ? ` · ${escapeHtml(age)}` : ''}</p>
     ${itemList(task, code)}
   </article>`;
 }
@@ -149,7 +147,6 @@ function section(title, hint, body, tone = '') {
 }
 
 function boardPage({ user, tasks, code, theme }) {
-  const en = code === 'en';
   const open = tasks.filter((task) => task.isOpen);
   const waiting = open
     .filter((task) => task.ownerKey === 'ahmed' && task.openItems.length > 0)
@@ -171,20 +168,20 @@ function boardPage({ user, tasks, code, theme }) {
   const overall = percentOf(tasks);
 
   const hero = `<div class="bd-hero">
-    <div class="bd-kpi"><span>${escapeHtml(en ? 'Projects' : 'مشاريع')}</span><b>${escapeHtml(String(new Set(tasks.map((t) => t.project)).size))}</b></div>
-    <div class="bd-kpi"><span>${escapeHtml(en ? 'Open tasks' : 'تاسكات مفتوحة')}</span><b>${escapeHtml(String(open.length))}</b></div>
-    <div class="bd-kpi"><span>${escapeHtml(en ? 'Open points' : 'نقط مفتوحة')}</span><b>${escapeHtml(String(openPoints))}</b></div>
-    <div class="bd-kpi bd-on"><span>${escapeHtml(en ? 'On you' : 'محتاج منك')}</span><b>${escapeHtml(String(waiting.length))}</b></div>
-    <div class="bd-kpi"><span>${escapeHtml(en ? 'Done overall' : 'خلص إجمالًا')}</span><b>${escapeHtml(`${overall.percent}٪`)}</b></div>
+    <div class="bd-kpi"><span>Projects</span><b>${escapeHtml(String(new Set(tasks.map((t) => t.project)).size))}</b></div>
+    <div class="bd-kpi"><span>Open tasks</span><b>${escapeHtml(String(open.length))}</b></div>
+    <div class="bd-kpi"><span>Open points</span><b>${escapeHtml(String(openPoints))}</b></div>
+    <div class="bd-kpi bd-on"><span>On you</span><b>${escapeHtml(String(waiting.length))}</b></div>
+    <div class="bd-kpi"><span>Done overall</span><b>${escapeHtml(`${overall.percent}%`)}</b></div>
   </div>`;
 
   const waitingBody = waiting.length
     ? `<div class="bd-grid">${waiting.map((task) => taskCard(task, code)).join('')}</div>`
-    : `<p class="bd-empty">${escapeHtml(en ? 'Nothing is waiting on you right now.' : 'مفيش حاجة مستنياك دلوقتي.')}</p>`;
+    : '<p class="bd-empty">Nothing is waiting on you right now.</p>';
 
   const stalledBody = stalled.length
     ? `<div class="bd-grid">${stalled.map((task) => taskCard(task, code)).join('')}</div>`
-    : `<p class="bd-empty">${escapeHtml(en ? 'Nothing looks stalled.' : 'مفيش حاجة واقفة.')}</p>`;
+    : '<p class="bd-empty">Nothing looks stalled.</p>';
 
   const projectBody = projects.size
     ? [...projects.entries()]
@@ -194,16 +191,16 @@ function boardPage({ user, tasks, code, theme }) {
             <header>
               <h3>${escapeHtml(project)}</h3>
               <span class="bd-meta">${escapeHtml(
-                en ? `${rows.length} tasks · ${p.done}/${p.total} points` : `${rows.length} تاسك · ${p.done}/${p.total} نقطة`,
+                `${rows.length} tasks · ${p.done}/${p.total} points`,
               )}</span>
-              <span class="bd-pct">${escapeHtml(String(p.percent))}٪</span>
+              <span class="bd-pct">${escapeHtml(String(p.percent))}%</span>
             </header>
             ${bar(p.percent)}
             <div class="bd-grid">${rows.map((task) => taskCard(task, code)).join('')}</div>
           </section>`;
         })
         .join('')
-    : `<p class="bd-empty">${escapeHtml(en ? 'No other work right now.' : 'مفيش شغل تاني دلوقتي.')}</p>`;
+    : '<p class="bd-empty">No other work right now.</p>';
 
   const body = `<style>
     .bd-wrap { display: flex; flex-direction: column; gap: 14px; }
@@ -235,19 +232,19 @@ function boardPage({ user, tasks, code, theme }) {
     }
   </style>
   <div class="bd-wrap">
-    <h1>${escapeHtml(en ? 'Where things stand' : 'كل حاجة وصلت لفين')}</h1>
+    <h1>Where things stand</h1>
     <p class="note">${escapeHtml(
       en
         ? 'Same data as Monjaz: every project, its percent, what is still open, what is waiting on you, and what looks stalled.'
-        : 'من نفس بيانات منجز: كل مشروع ونسبته، اللي لسه ناقص، اللي مستني منك، واللي واقف.',
+        : 'From the same Monjaz data: every project and its percentage, what is still open, what is waiting on you, and what has stalled.',
     )}</p>
     ${hero}
-    ${section(en ? 'Waiting on you' : 'محتاج منك', en ? 'Open points assigned to you.' : 'نقط مفتوحة باسمك.', waitingBody, 'bd-wait')}
-    ${section(en ? 'Stalled or at risk' : 'واقف أو متأخر', en ? 'Open 14+ days with points left, or a week with nothing closed.' : 'مفتوح ١٤ يوم أو أكتر وفيه نقط ناقصة، أو عدّى أسبوع من غير ما نقطة تتقفل.', stalledBody, 'bd-risk')}
-    ${section(en ? 'By project' : 'بالمشروع', en ? 'Everything else, grouped.' : 'الباقي، مجموع بالمشروع.', projectBody)}
+    ${section('Waiting on you', 'Open points assigned to you.', waitingBody, 'bd-wait')}
+    ${section('Stalled or at risk', 'Open 14+ days with points left, or a week with nothing closed.', stalledBody, 'bd-risk')}
+    ${section('By project', 'Everything else, grouped.', projectBody)}
   </div>`;
 
-  return page({ title: en ? 'Where things stand' : 'كل حاجة وصلت لفين', user, body, active: PATH, theme, lang: code });
+  return page({ title: 'Where things stand', user, body, active: PATH, theme, lang: code });
 }
 
 async function boardGet(req, res) {
@@ -257,7 +254,7 @@ async function boardGet(req, res) {
     res.end();
     return;
   }
-  // بيانات شغل — للمالك بس.
+  // Work data - owner only.
   if (user.role !== 'owner') return notFound(res);
   const cookies = parseCookies(req);
   const code = cookies.rafiq_lang === 'en' ? 'en' : 'ar';
@@ -267,7 +264,7 @@ async function boardGet(req, res) {
     return sendHtml(res, 200, boardPage({ user, tasks, code, theme }));
   } catch (err) {
     logger.error('board page failed', err, { source: 'board' });
-    return sendHtml(res, 500, '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">تعذر تحضير الصفحة.</p></html>');
+    return sendHtml(res, 500, '<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">Could not prepare the page.</p></html>');
   }
 }
 

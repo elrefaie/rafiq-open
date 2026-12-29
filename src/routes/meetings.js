@@ -1,6 +1,5 @@
-// راوتس الاجتماعات. كلها تحت /web/meetings ومحمية بجلسة الويب + توكن CSRF.
-// الرفع الخام (raw body) بيتكتب على الديسك على طول، عشان التسجيلات الطويلة
-// ماتتحملش كلها في الرام.
+// Meeting routes. All under /web/meetings, guarded by the web session plus a CSRF token.
+// The raw body is written straight to disk, so long recordings are not held entirely in memory.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -49,7 +48,7 @@ async function currentUser(req) {
   return rows[0] || null;
 }
 
-// نفس تفضيلات العرض بتاعة باقي الصفحات: اللغة والوضع من الكوكي.
+// The same display preferences as the other pages: language and theme from the cookie.
 function prefs(req) {
   const cookies = parseCookies(req);
   return { theme: cookies.rafiq_theme === 'dark' ? 'dark' : 'light', lang: cookies.rafiq_lang === 'en' ? 'en' : 'ar' };
@@ -80,8 +79,8 @@ function csrfCookie(token) {
   return `rafiq_csrf=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SECONDS}`;
 }
 
-// نفس توكن الـCSRF بتاع باقي صفحات الويب (HMAC من سر الجلسة + رقم المستخدم)،
-// عشان الصفحتين مايبوظوش كوكي بعض.
+// The same CSRF token as the other web pages (an HMAC of the session secret and the user id),
+// so the two sets of pages do not break each other's cookie.
 async function csrfFor(user) {
   const secret = await sessionSecret();
   return crypto.createHmac('sha256', secret).update(`csrf:${user.id}`).digest('base64url');
@@ -232,7 +231,7 @@ async function handlePost(req, res, url) {
     try {
       buffer = await readRaw(req, MAX_CHUNK_BYTES);
     } catch (err) {
-      return sendJson(res, err.code === 413 ? 413 : 400, { ok: false, error: 'الجزء أكبر من الحد' });
+      return sendJson(res, err.code === 413 ? 413 : 400, { ok: false, error: 'The chunk is over the limit' });
     }
     try {
       await addChunk(id, idx, buffer, contentType);
@@ -249,21 +248,21 @@ async function handlePost(req, res, url) {
     const temp = path.join(dir, 'upload.bin');
     try {
       const size = await readRawToFile(req, temp, MAX_UPLOAD_BYTES);
-      if (!size) return sendJson(res, 400, { ok: false, error: 'الملف فاضي' });
+      if (!size) return sendJson(res, 400, { ok: false, error: 'The file is empty' });
       const count = await addUpload(id, temp);
       return sendJson(res, 200, { ok: true, chunks: count });
     } catch (err) {
       const status = err.code === 413 ? 413 : 400;
-      return sendJson(res, status, { ok: false, error: err.code === 413 ? 'الملف أكبر من ١٢٠ ميجا' : String(err.message || err) });
+      return sendJson(res, status, { ok: false, error: err.code === 413 ? 'The file is over 120 MB' : String(err.message || err) });
     } finally {
       await fs.rm(temp, { force: true }).catch(() => {});
     }
   }
 
-  // باقي الأفعال جاية من فورم عادي (form-urlencoded)
+  // The other actions come from a plain form (form-urlencoded)
   const form = await readForm(req);
   if (!csrfOk(req, cookies, form.csrf)) {
-    return sendHtml(res, 400, '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><p>الطلب مرفوض: توكن الحماية مش مطابق. ارجع للصفحة وجرب تاني.</p>', { 'content-type': 'text/html; charset=utf-8' });
+    return sendHtml(res, 400, '<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><p>Request refused: the security token does not match. Go back to the page and try again.</p>', { 'content-type': 'text/html; charset=utf-8' });
   }
 
   if (sub === 'finish') {
@@ -277,8 +276,8 @@ async function handlePost(req, res, url) {
   }
 
   if (sub === 'speakers') {
-    // الاسم مايتطبقش غير لو المستخدم أكّده بنفسه للمتحدث ده. أي اسم متخمّن
-    // أو مش متأكد منه بيفضل S1/S2 في التفريغ والملخص والنقاط.
+    // A name is applied only if the user confirmed it for that speaker. Any guessed or
+    // unconfirmed name stays S1/S2 in the transcript, the summary and the points.
     const mapping = {};
     for (const [key, value] of Object.entries(form)) {
       if (!key.startsWith('name_')) continue;
@@ -301,7 +300,7 @@ async function handlePost(req, res, url) {
     const trim = String(form.trim || '') !== '0';
     const result = await reprocessMeeting(id, { trim });
     if (!result.ok) {
-      return sendHtml(res, 409, `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><p>${result.error}</p><p><a href="/web/meetings/${id}">رجوع</a></p>`, { 'content-type': 'text/html; charset=utf-8' });
+      return sendHtml(res, 409, `<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><p>${result.error}</p><p><a href="/web/meetings/${id}">Back</a></p>`, { 'content-type': 'text/html; charset=utf-8' });
     }
     return redirect(res, `/web/meetings/${id}`);
   }
@@ -323,4 +322,3 @@ export const meetingRoutes = [
   { method: 'GET', path: '/web/meetings', prefix: true, handler: handleGet },
   { method: 'POST', path: '/web/meetings', prefix: true, handler: handlePost },
 ];
-

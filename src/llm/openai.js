@@ -1,5 +1,5 @@
-// محوّل لأي API متوافق مع OpenAI (OpenAI، Groq، OpenRouter، غيرهم).
-// نفس الكود بيتكرر لكل مزوّد بإعداداته، عشان الراوتينج يبقى مجرد اختيار عميل.
+// An adapter for any OpenAI-compatible API (OpenAI, Groq, OpenRouter and others).
+// The same code is reused for each provider with its own settings, so routing is just picking a client.
 import { config } from '../config.js';
 import { postJson } from './fetch-retry.js';
 
@@ -10,8 +10,8 @@ function toOpenAiTool(tool) {
   };
 }
 
-// أجزاء الوسيط (من src/media.js). الصور بس اللي المزوّد ده بيقراها هنا،
-// وأي حاجة تانية بتتحول لسطر بيقول إنها مرفقة.
+// Attachment parts (from src/media.js). Images are the only thing this provider reads here,
+// and anything else becomes a line saying it is attached.
 function toOpenAiParts(parts = []) {
   const out = [];
   let skipped = 0;
@@ -25,15 +25,15 @@ function toOpenAiParts(parts = []) {
   if (skipped) {
     out.push({
       type: 'text',
-      text: '[مرفق مع الرسالة ملف مش مدعوم على المزوّد الحالي.]',
+      text: '[A file was attached that the current provider does not support.]',
     });
   }
   return out;
 }
 
-// بعض المزوّدين (Cloudflare Workers AI) بيرفضوا content لو جاله array
+// Some providers (Cloudflare Workers AI) reject content when it arrives as an array
 // ("Type mismatch of '/messages/0/content', 'array' not in 'string'").
-// الدالة دي بتحوّل أي content لستring قبل ما يتبعت.
+// This function turns any content into a string before it is sent.
 export function flattenContent(content) {
   if (content == null) return content;
   if (typeof content === 'string') return content;
@@ -42,7 +42,7 @@ export function flattenContent(content) {
       .map((part) => {
         if (typeof part === 'string') return part;
         if (part?.type === 'text') return String(part.text || '');
-        if (part?.type === 'image_url') return '[صورة مرفقة]';
+        if (part?.type === 'image_url') return '[image attached]';
         return '';
       })
       .filter(Boolean)
@@ -84,12 +84,12 @@ export function buildMessages(system, messages, media = null, { flatten = false 
   return out;
 }
 
-// كل مزوّد متوافق مع OpenAI = عميل بإعداداته هو.
-// الحصة المجانية على جروق بتتحسب لكل موديل لوحده، فقايمة موديلات = حصة أكبر.
-// بنجرّب كل موديل بالترتيب، وأول واحد بيرد بنستخدمه.
+// Every OpenAI-compatible provider = a client with its own settings.
+// The free quota on Groq is counted per model, so a list of models means a bigger quota.
+// Every model is tried in order, and the first one that answers is the one used.
 export function createClient({ name, apiKey, model, models = [], baseUrl, transcribeModel = '', extraHeaders = {} }) {
   const modelList = (models && models.length ? models : [model]).filter(Boolean);
-  // Cloudflare مش بيقبل content كـarray، فبنبعتله نص دايمًا.
+  // Cloudflare does not accept content as an array, so it always gets a string.
   const flatten = name === 'cloudflare';
   return {
     name,
@@ -110,8 +110,8 @@ export function createClient({ name, apiKey, model, models = [], baseUrl, transc
           body.tool_choice = 'auto';
         }
 
-        // لو فيه أكتر من موديل، منعملش إعادة محاولة جوه الموديل الواحد:
-        // بننقل للموديل اللي بعده على طول، عشان الحصة تتنوّع والرد ييجي أسرع.
+        // With more than one model, there is no retry inside a single model:
+        // it moves straight to the next one, so the quota is spread and the reply comes faster.
         const res = await postJson(
           `${baseUrl}/chat/completions`,
           { headers: { authorization: `Bearer ${apiKey}`, ...extraHeaders }, body },
@@ -143,19 +143,19 @@ export function createClient({ name, apiKey, model, models = [], baseUrl, transc
           model: currentModel,
         };
       }
-      throw lastError || new Error(`${name}: كل الموديلات فشلت`);
+      throw lastError || new Error(`${name}: all models failed`);
     },
-    // تفريغ الصوت (Groq Whisper). الـAPI هنا multipart مش JSON، فبنستخدم fetch مباشرة.
-    // ده احتياطي بس: الأساسي Gemini لأنه بيفهم العامية المصرية أحسن.
+    // Audio transcription (Groq Whisper). This API is multipart, not JSON, so fetch is used directly.
+    // This is only a fallback: Gemini is primary because it handles spoken dialects better.
     async transcribe({ data, mimeType = 'audio/ogg' }) {
-      if (!transcribeModel) throw new Error(`تحويل الصوت مش متظبط على ${name}`);
+      if (!transcribeModel) throw new Error(`Audio transcription is not set up on ${name}`);
       const ext = (String(mimeType).split('/')[1] || 'ogg').split(';')[0];
       const form = new FormData();
       form.append('file', new Blob([Buffer.from(String(data), 'base64')], { type: mimeType }), `voice.${ext}`);
       form.append('model', transcribeModel);
       form.append('language', 'ar');
       form.append('response_format', 'json');
-      form.append('prompt', 'رسالة صوتية بالعامية المصرية.');
+      form.append('prompt', 'A voice message.');
       const res = await fetch(`${baseUrl}/audio/transcriptions`, {
         method: 'POST',
         headers: { authorization: `Bearer ${apiKey}`, ...extraHeaders },

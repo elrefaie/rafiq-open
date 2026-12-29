@@ -1,6 +1,6 @@
-// أداة إرسال ملف للمستخدم على تليجرام. الحدود مفروضة هنا في الكود:
-// امتدادات مسموحة بس، حجم أقصى ٤٥ ميجا، والملف لازم يكون جوه مجلد الـoutbox
-// بتاع رفيق — مش أي مسار على السيرفر (عشان مايبعتش .env أو ملفات النظام).
+// The tool that sends a file to the user on Telegram. The limits are enforced here in code:
+// allowed extensions only, a 45 MB maximum, and the file must sit inside Rafiq's outbox
+// folder - not any path on the server (so it cannot send .env or system files).
 import { mkdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve, sep } from 'node:path';
@@ -9,7 +9,7 @@ import { sendDocument } from '../telegram-api.js';
 export const MAX_BYTES = 45 * 1024 * 1024;
 
 const ALLOWED = new Set(['pdf', 'docx', 'xlsx', 'csv', 'txt', 'md', 'json', 'png', 'jpg', 'jpeg', 'zip']);
-// أي حاجة بتتنفذ أو بتتحمّل ككود: مرفوضة حتى لو الامتداد شبه مسموح.
+// Anything that executes or loads as code is refused, even if the extension looks allowed.
 const BLOCKED = new Set(['exe', 'bat', 'sh', 'js', 'mjs', 'cjs', 'apk', 'cmd', 'ps1', 'dll', 'so', 'jar', 'msi', 'vbs', 'py', 'php', 'pl', 'rb', 'com', 'scr', 'html', 'htm', 'svg']);
 
 const MIME = {
@@ -32,29 +32,29 @@ export function outboxRoot() {
 
 export function checkExtension(name) {
   const ext = extname(String(name || '')).replace('.', '').toLowerCase();
-  if (!ext) return { ok: false, error: 'الملف لازم يكون له امتداد واضح.' };
-  if (BLOCKED.has(ext)) return { ok: false, error: `امتداد .${ext} ممنوع (ملفات تنفيذية أو كود).` };
+  if (!ext) return { ok: false, error: 'The file needs a clear extension.' };
+  if (BLOCKED.has(ext)) return { ok: false, error: `The .${ext} extension is blocked (executable or code files).` };
   if (!ALLOWED.has(ext)) {
-    return { ok: false, error: `امتداد .${ext} مش مسموح. المسموح: ${[...ALLOWED].join(', ')}` };
+    return { ok: false, error: `The .${ext} extension is not allowed. Allowed: ${[...ALLOWED].join(', ')}` };
   }
   return { ok: true, ext };
 }
 
-// مسار آمن: لازم يكون جوه outbox، وبنستخدم realpath عشان مايتلعبش عليه بـ..
+// A safe path: it must be inside the outbox, and realpath is used so it cannot be gamed with ..
 export async function resolveOutboxPath(input) {
   const root = await realpath(outboxRoot()).catch(() => null);
-  if (!root) return { ok: false, error: 'مجلد الملفات المؤقت مش موجود.' };
+  if (!root) return { ok: false, error: 'The temporary files folder does not exist.' };
   const target = await realpath(resolve(String(input || ''))).catch(() => null);
-  if (!target) return { ok: false, error: 'الملف مش موجود.' };
+  if (!target) return { ok: false, error: 'The file does not exist.' };
   if (target !== root && !target.startsWith(root + sep)) {
-    return { ok: false, error: 'المسار ده مش جوه مجلد الملفات المؤقت، مرفوض.' };
+    return { ok: false, error: 'That path is not inside the temporary files folder, refused.' };
   }
   return { ok: true, path: target };
 }
 
 export async function sendFileTool(args = {}, user = {}) {
   const chatId = user.chat_id;
-  if (!chatId) return { ok: false, error: 'مفيش شات مربوط بالمستخدم.' };
+  if (!chatId) return { ok: false, error: 'No chat is linked to that user.' };
 
   const name = basename(String(args.name || args.path || 'file.txt'));
   const extCheck = checkExtension(name);
@@ -62,7 +62,7 @@ export async function sendFileTool(args = {}, user = {}) {
 
   let filePath;
   if (typeof args.content === 'string' && args.content.length) {
-    // محتوى نصي: بنكتبه في مجلد المستخدم جوه الـoutbox.
+    // Text content: written into the user's folder inside the outbox.
     const dir = join(outboxRoot(), String(user.id || 'anon'));
     await mkdir(dir, { recursive: true });
     filePath = join(dir, `${Date.now()}-${name}`);
@@ -72,17 +72,17 @@ export async function sendFileTool(args = {}, user = {}) {
     if (!resolved.ok) return resolved;
     filePath = resolved.path;
   } else {
-    return { ok: false, error: 'محتاج مسار ملف جوه مجلد الملفات، أو محتوى نصي.' };
+    return { ok: false, error: 'A file path inside the files folder, or text content, is needed.' };
   }
 
   const info = await stat(filePath).catch(() => null);
-  if (!info) return { ok: false, error: 'مش قادر أقرا الملف.' };
+  if (!info) return { ok: false, error: 'The file cannot be read.' };
   if (info.size > MAX_BYTES) {
-    return { ok: false, error: `الملف ${Math.round(info.size / 1024 / 1024)} ميجا، والحد ٤٥ ميجا.` };
+    return { ok: false, error: `The file is ${Math.round(info.size / 1024 / 1024)} MB and the limit is 45 MB.` };
   }
 
   const { readFile } = await import('node:fs/promises');
   const buffer = await readFile(filePath);
   await sendDocument(chatId, buffer, name, MIME[extCheck.ext] || 'application/octet-stream');
-  return { ok: true, name, bytes: info.size, text: `اتبعت الملف: ${name}` };
+  return { ok: true, name, bytes: info.size, text: `File sent: ${name}` };
 }

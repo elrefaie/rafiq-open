@@ -1,4 +1,4 @@
-// السكجولر: بيبعت التذكيرات المستحقة لكل مستخدم، وبايعمل الملخص اليومي لو مفعّل.
+// The scheduler: it sends due reminders to every user, and builds the daily summary when it is enabled.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -39,8 +39,8 @@ export async function tickReminders(now = new Date()) {
   const sent = [];
   for (const row of rows) {
     try {
-      if (!row.chat_id) throw new Error('المستخدم مش مربوط بشات تليجرام');
-      await sendText(row.chat_id, `⏰ تذكير: ${row.text}`);
+      if (!row.chat_id) throw new Error('the user is not linked to a Telegram chat');
+      await sendText(row.chat_id, `⏰ Reminder: ${row.text}`);
       await query("UPDATE reminders SET status = 'sent', sent_at = now() WHERE id = $1", [row.id]);
       sent.push(row.id);
     } catch (err) {
@@ -57,8 +57,8 @@ export async function tickReminders(now = new Date()) {
   return { claimed: rows.length, sent };
 }
 
-// مراقبة مشاريع مستقل: كل RF_JOBS_CHECK_MINUTES، وبيبعت للمالك بس.
-// الحالة في الميموري، فلو الخدمة صحيت من السكون بيفحص على طول.
+// The freelance job watch: every RF_JOBS_CHECK_MINUTES, and it sends to the owner only.
+// The state lives in memory, so when the service wakes from sleep it checks straight away.
 let lastJobsCheck = 0;
 
 export async function tickJobs(now = new Date()) {
@@ -74,11 +74,11 @@ export async function tickJobs(now = new Date()) {
 
   const result = await checkJobs();
 
-  // برّه النافذة الإنسانية بنسجّل بس ومش بنبعت. اللي اتسجل بيتبعت أول ما تفتح.
+  // Outside the human window we only record and do not send. What was recorded goes out as soon as it opens.
   if (!inHumanWindow(now)) return { ...result, deferred: true };
 
-  // بنبعت من الداتا مش من نتيجة الفحص بس: كده المشروع اللي اتلقط بالليل
-  // بيتقال أول ما يبقى فيه وقت مناسب، بدل ما يتسجل ويضيع.
+  // We send from the database, not from the scan result alone: that way a project caught at night
+  // is said as soon as there is a suitable time, instead of being recorded and lost.
   await expireOldJobs().catch((err) => {
     logger.warn('expire old jobs failed', { source: 'scheduler.jobs', error: String(err.message || err).slice(0, 120) });
   });
@@ -96,9 +96,9 @@ export async function tickJobs(now = new Date()) {
   return { ...result, sent: sent.length };
 }
 
-// الأخبار: فحص الإرسال كل RF_NEWS_CHECK_MINUTES، وقراءة المصادر كل RF_NEWS_FETCH_MINUTES.
-// الفصل مقصود: عايزين أول إرسال بعد بداية النافذة يطلع بسرعة، من غير ما نضرب
-// المصادر 6 مرات في الساعة.
+// News: the send check every RF_NEWS_CHECK_MINUTES, and reading the feeds every RF_NEWS_FETCH_MINUTES.
+// The split is deliberate: the first send after the window opens should go out quickly, without hitting
+// the feeds 6 times an hour.
 let lastNewsCheck = 0;
 let lastNewsFetch = 0;
 
@@ -113,19 +113,22 @@ export async function tickNews(now = new Date()) {
   const chatId = rows[0]?.chat_id;
   if (!chatId) return { skipped: 'no owner chat' };
 
-  // قراءة المصادر ليها إيقاعها: لو لسه بدري، التيك بينفّذ التنضيف والإرسال بس.
+  // Feed reading has its own rhythm: when it is not due yet, the tick only does the cleanup and the send.
   const fetchEveryMs = Math.max(config.news.fetchMinutes, config.news.checkMinutes) * 60_000;
   const shouldFetch = !lastNewsFetch || now.getTime() - lastNewsFetch >= fetchEveryMs;
   let result = { skipped: 'fetch not yet' };
   if (shouldFetch) {
-    result = await checkNews();
-    // بنسجّل وقت القراءة بعد النجاح بس، عشان لو المصدر وقع نجرّب تاني في التيك الجاي.
+    // The extra feeds are added here (not in config.news.feeds) so they keep working
+    // even when RF_NEWS_FEEDS is set in the environment.
+    const feeds = [...new Set([...config.news.feeds, ...config.news.extraFeeds])];
+    result = await checkNews({ feeds });
+    // We record the read time only after a success, so if a feed fails we try again on the next tick.
     lastNewsFetch = now.getTime();
   }
 
-  // التنضيف بيحصل كل تكة، مش بس وقت الإرسال: الأخبار القديمة (٤٨ ساعة) واللي
-  // بقى مرفوض بالفلتر الجديد بتتشال حتى لو مفيش رسالة هتتبعت دلوقتي.
-  // التنضيف بيتسجل كل تكة حتى لو صفر، عشان لو وقف نعرف من اللوج مش من التخمين.
+  // The cleanup runs every tick, not only at send time: old items (48 hours) and the ones
+  // the new filter now rejects are dropped even when no message is going out.
+  // The cleanup is recorded every tick even at zero, so a stop shows in the log rather than in guesswork.
   const expired = await expireOldNews().catch((err) => {
     logger.warn('news expire failed', err, { source: 'scheduler.news' });
     return 0;
@@ -136,10 +139,18 @@ export async function tickNews(now = new Date()) {
   });
   logger.info('news cleanup', { source: 'scheduler.news', expired, pruned, fetched: shouldFetch });
 
-  // برّه النافذة: الخبر بيتسجل وبيستنى.
+  // Outside the window: the item is recorded and waits.
   if (!inHumanWindow(now)) return { ...result, deferred: true };
 
-  // رسالة أخبار واحدة كل ٤ ساعات بالكتير.
+  // The news send switch lives in settings (news_send_enabled), not in the code.
+  // A missing row means sending is on (as in the tests), and the value '0' stops only the send,
+  // while collecting, scanning and cleanup carry on.
+  const sendFlag = await query("SELECT value FROM settings WHERE key = 'news_send_enabled'")
+    .catch(() => ({ rows: [] }));
+  const sendOn = !sendFlag.rows[0] || String(sendFlag.rows[0].value).trim() !== '0';
+  if (!sendOn) return { ...result, skipped: 'news send off' };
+
+  // At most one news message every 4 hours.
   const sinceLast = await query(
     'SELECT max(sent_at) AS last FROM news_items WHERE sent_at IS NOT NULL',
   );
@@ -148,13 +159,13 @@ export async function tickNews(now = new Date()) {
     return { ...result, skipped: 'digest cooldown' };
   }
 
-  // حد أقصى رسالتين أخبار في اليوم (بتوقيت القاهرة).
+  // At most two news messages a day (Cairo time).
   const todayCount = await query(
     "SELECT count(*)::int AS c FROM news_digests WHERE sent_at >= date_trunc('day', now() AT TIME ZONE 'Africa/Cairo') AT TIME ZONE 'Africa/Cairo'",
   );
   if ((todayCount.rows[0]?.c || 0) >= 2) return { ...result, skipped: 'daily cap' };
 
-  // أخبار اليوم: صوت واحد بس، أهم الأخبار الأول، من غير رسالة نصية معاه.
+  // Today news: one voice note only, the most important first, with no text message beside it.
   const pending = await unsentNews(12);
   if (!pending.length) return result;
 
@@ -165,7 +176,7 @@ export async function tickNews(now = new Date()) {
     logger.warn('news voice failed', err, { source: 'scheduler.news' });
   }
 
-  // البديل الوحيد لو الصوت فشل: النص، عشان الخبر ما يضيعش. مش تكرار لأنه مش الاتنين.
+  // The only fallback when the voice fails is text, so the news is not lost. It is not a duplicate because it is not both.
   if (!note) {
     try {
       const first = pending.slice(0, 3);
@@ -193,8 +204,8 @@ export async function tickNews(now = new Date()) {
   return result;
 }
 
-// فويس الأخبار: بنولّد، وبنقيس الطول الحقيقي من الملف نفسه؛ لو زاد عن الحد
-// بنشيل أقل خبر أهمية ونعيد، فالفويس ما يعديش دقيقة ونص أبدًا.
+// The news voice: we generate it and measure the real length from the file itself; if it goes over the limit
+// we drop the least important item and retry, so the voice never passes a minute and a half.
 export async function buildNewsVoiceNote(items, synth = buildVoiceNote) {
   let picked = rankNews(items).slice(0, VOICE_ITEMS_MAX);
   while (picked.length) {
@@ -232,11 +243,11 @@ export async function tickDailySummary(now = new Date()) {
     const today = dayKey(now, tz);
     if (user.last_summary_day === today) continue;
 
-    // بنسجل اليوم قبل الإرسال عشان مايتكررش لو الإرسال فشل
+    // We record the day before sending so it does not repeat if the send fails
     await query('UPDATE users SET last_summary_day = $2 WHERE id = $1', [user.id, today]);
     try {
       const { summary } = await buildDailySummary(user);
-      await sendText(user.chat_id, `📋 ملخص اليوم\n\n${summary}`);
+      await sendText(user.chat_id, `📋 Summary of the day\n\n${summary}`);
       sent.push(user.id);
     } catch (err) {
       logger.error('daily summary failed', err, { source: 'scheduler.summary', user_id: user.id });
@@ -245,7 +256,7 @@ export async function tickDailySummary(now = new Date()) {
   return sent.length ? { sent } : { skipped: 'nothing due' };
 }
 
-// نسخة احتياطية يومية للمالك: بتتبعت مرة واحدة في اليوم بعد الوقت المحدد.
+// A daily backup for the owner: sent once a day after the set time.
 export async function tickBackup(now = new Date()) {
   const at = config.backupAt;
   if (!at) return { skipped: 'disabled' };
@@ -283,9 +294,9 @@ let runningSince = 0;
 let currentStep = '';
 let lastBeatAt = 0;
 
-// التيك المعلّق بيسدّ الطابور كله: running بيفضل true فكل التيكات بعده بترجع
-// "busy"، والتذكيرات والخبر والملخص مابيشتغلوش خالص. الحد ده بيحرر القفل بعد
-// ٥ دقايق، وسقف زمن للتيك نفسه بيخلي خطوة معلّقة ماتوقفش الباقي.
+// A stuck tick blocks the whole queue: running stays true so every later tick returns
+// busy, and reminders, news and the summary stop entirely. This limit releases the lock after
+// 5 minutes, and a time cap on the tick itself stops one stuck step from halting the rest.
 const STALE_LOCK_MS = 5 * 60 * 1000;
 const TICK_TIMEOUT_MS = 3 * 60 * 1000;
 const BEAT_EVERY_MS = 60 * 1000;
@@ -316,8 +327,8 @@ export async function tickOnce(now = new Date()) {
   }
 }
 
-// نبضة في settings كل دقيقة: من غيرها مش بنعرف إذا كان السكيچولر شغال أصلًا
-// ولا التطبيق صاحي وبس. فشلها مش بيوقف التيك.
+// A heartbeat in settings every minute: without it we cannot tell whether the scheduler runs at all
+// or the app is merely awake. Its failure does not stop the tick.
 async function beat(now) {
   if (Date.now() - lastBeatAt < BEAT_EVERY_MS) return;
   lastBeatAt = Date.now();
@@ -325,6 +336,30 @@ async function beat(now) {
     "INSERT INTO settings (key, value) VALUES ('scheduler_heartbeat', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
     [now.toISOString()],
   ).catch(() => {});
+}
+
+// Daily maintenance: aging out old diagnostic rows so the free database
+// does not fill up over time. It runs once every 24 hours, and its time is recorded in settings
+// so we can confirm it really ran. Any failure here does not stop the tick.
+const HOUSEKEEPING_EVERY_MS = 24 * 60 * 60 * 1000;
+
+export async function tickHousekeeping(now = new Date()) {
+  const { rows } = await query("SELECT value FROM settings WHERE key = 'housekeeping_at'")
+    .catch(() => ({ rows: [] }));
+  const last = rows[0] && rows[0].value ? Date.parse(rows[0].value) : 0;
+  if (Number.isFinite(last) && now.getTime() - last < HOUSEKEEPING_EVERY_MS) return { skipped: 'recent' };
+  const daysAgo = (n) => new Date(now.getTime() - n * 24 * 60 * 60 * 1000);
+  const providerEvents = await query('DELETE FROM provider_events WHERE created_at < $1', [daysAgo(30)])
+    .catch(() => null);
+  const errors = await query('DELETE FROM error_log WHERE created_at < $1', [daysAgo(90)])
+    .catch(() => null);
+  const out = { provider_events: providerEvents ? providerEvents.rowCount : null, error_log: errors ? errors.rowCount : null };
+  await query(
+    "INSERT INTO settings (key, value) VALUES ('housekeeping_at', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
+    [now.toISOString()],
+  ).catch(() => {});
+  logger.info('housekeeping', { source: 'scheduler.housekeeping', ...out });
+  return out;
 }
 
 async function runTick(now) {
@@ -354,8 +389,8 @@ async function runTick(now) {
       logger.error('self edits tick failed', err, { source: 'scheduler.selfedit' });
       return { skipped: 'error' };
     });
-    // حلقة التطوير: تقيس التحسينات اللي اتنشرت، وترجّع أي واحد دهور الحالة،
-    // وبتبعت ملخص واحد في اليوم بدل إشعار لكل تعديل.
+    // The development loop: it measures the improvements that deployed, reverts any that made the state worse,
+    // and sends one summary a day instead of a notice per change.
     currentStep = 'cycle';
     const cycle = await tickCycle(now).catch((err) => {
       logger.error('improvement cycle failed', err, { source: 'scheduler.improve' });
@@ -366,12 +401,17 @@ async function runTick(now) {
       logger.error('improvements tick failed', err, { source: 'scheduler.improve' });
       return { skipped: 'error' };
     });
+    currentStep = 'housekeeping';
+    const housekeeping = await tickHousekeeping(now).catch((err) => {
+      logger.error('housekeeping tick failed', err, { source: 'scheduler.housekeeping' });
+      return { skipped: 'error' };
+    });
     currentStep = 'digest';
     const digest = await dailyDigest(now).catch((err) => {
       logger.error('improvement digest failed', err, { source: 'scheduler.improve' });
       return { skipped: 'error' };
     });
-    return { reminders, summary, jobs, news, backup, selfEdits, cycle, improvements, digest };
+    return { reminders, summary, jobs, news, backup, selfEdits, cycle, improvements, housekeeping, digest };
   }
 }
 
@@ -390,6 +430,3 @@ export function stopScheduler() {
   if (timer) clearInterval(timer);
   timer = null;
 }
-
-
-

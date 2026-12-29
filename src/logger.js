@@ -1,4 +1,4 @@
-// لوج JSON على stdout (Railway بيعرضه زي ما هو) + حفظ الأخطاء في جدول error_log.
+// A JSON log on stdout (shown as it is by the host) plus errors saved in the error_log table.
 let errorSink = null;
 
 export function setErrorSink(fn) {

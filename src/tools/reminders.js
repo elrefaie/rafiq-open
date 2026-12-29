@@ -4,7 +4,7 @@ import { formatLocalFull, parseWhen } from '../time.js';
 
 export async function setReminder(args, user) {
   const text = String(args?.text || '').trim();
-  if (!text) return { ok: false, error: 'نص التذكير مطلوب.' };
+  if (!text) return { ok: false, error: 'The reminder text is required.' };
   const tz = user.timezone || config.timezone;
 
   let due = null;
@@ -16,7 +16,7 @@ export async function setReminder(args, user) {
     if (!parsed.ok) {
       return {
         ok: false,
-        error: `مش قادر أفهم الوقت "${args?.when ?? ''}". ${parsed.error} اسأل عن الوقت بالظبط أو ابعت ISO زي 2026-12-17T09:00.`,
+        error: `Cannot understand the time "${args?.when ?? ''}". ${parsed.error} Ask for the exact time or send an ISO value like 2026-12-17T09:00.`,
       };
     }
     due = parsed.due;
@@ -31,6 +31,6 @@ export async function setReminder(args, user) {
     reminder_id: rows[0].id,
     due_at_iso: new Date(rows[0].due_at).toISOString(),
     due_at_local: formatLocalFull(new Date(rows[0].due_at), tz),
-    message: 'التذكير اتسجل.',
+    message: 'Reminder saved.',
   };
 }

@@ -1,6 +1,6 @@
-// شاشات الاجتماعات: صفحة التسجيل + قايمة الاجتماعات، وصفحة الاجتماع نفسه
-// (المتحدثين، الملخص، النقاط، التفريغ). كل النصوص من قاموس الترجمة، والاتجاه
-// بيتحدد من لغة الواجهة زي باقي رفيق.
+// Meeting screens: the recording page, the meetings list, and the meeting page itself
+// (speakers, summary, action points, transcript). All text comes from the translation
+// dictionary, and direction follows the interface language like the rest of Rafiq.
 import { escapeHtml } from './pages.js';
 import { mmss } from '../time.js';
 import { emptyState, page } from './app.js';
@@ -34,7 +34,7 @@ function durationText(code, seconds) {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   if (h) return t(code, 'mt_hour_short', { h, m });
-  // الثواني بتتعرض مع الدقايق: 119 ثانية = 1:59 مش «1 د».
+  // Seconds are shown with the minutes: 119 seconds is 1:59, not 1m.
   if (m) return mmss(total);
   return t(code, 'mt_sec_short', { n: total % 60 });
 }
@@ -57,7 +57,7 @@ function whenText(code, value) {
   }).format(date);
 }
 
-// ---------- صفحة القايمة + التسجيل ----------
+// ---------- List and recording page ----------
 
 export function meetingsPage({ user, meetings = [], csrf, theme = 'light', lang = 'ar', nonce = null }) {
   const code = normalizeLang(lang);
@@ -180,8 +180,8 @@ export function meetingsPage({ user, meetings = [], csrf, theme = 'light', lang 
       }
     }
 
-    // بنستنى حدث onstop نفسه قبل ما نستنى الرفع، وإلا آخر جزء ممكن يتوه
-    // لأن الرفع بيبدأ بعد ما onstop يشتغل.
+    // We wait for the onstop event itself before waiting on the upload, otherwise the last
+    // chunk can be lost because the upload only starts after onstop fires.
     function stopSegment() {
       return new Promise((resolve) => {
         if (!rec || rec.state === 'inactive') return resolve();
@@ -209,7 +209,7 @@ export function meetingsPage({ user, meetings = [], csrf, theme = 'light', lang 
             (err) => { fail(err.message); },
           );
         }
-        // لو التسجيل متوقف مؤقتًا مش بنبدأ جزء جديد — الاستكمال هو اللي بيبدأه.
+        // If recording is paused we do not start a new chunk - resuming does that.
         if (recording && !paused) startSegment();
       };
       rec.start();
@@ -247,8 +247,8 @@ export function meetingsPage({ user, meetings = [], csrf, theme = 'light', lang 
       }
     }
 
-    // إيقاف مؤقت: بنقفل الجزء الحالي ونرفعه، وبنقفل المايك. الوقت اللي بين
-    // الإيقاف والاستكمال مش بيتحسب في المدة، والتفريغ بيكمل ورا بعضه.
+    // Pause: close and upload the current chunk and close the microphone. Time between
+    // pause and resume is not counted in the duration, and transcription continues in order.
     async function pause() {
       if (!recording || paused) return;
       paused = true;
@@ -346,7 +346,7 @@ export function meetingsPage({ user, meetings = [], csrf, theme = 'light', lang 
   return page({ title: t(code, 'mt_title'), user, body, active: '/web/meetings', theme, lang: code });
 }
 
-// ---------- صفحة الاجتماع ----------
+// ---------- Meeting page ----------
 
 function pointCard(code, point) {
   const kindKey = { decision: 'mt_kind_decision', action: 'mt_kind_action', info: 'mt_kind_info', risk: 'mt_kind_risk' }[point.kind] || 'mt_kind_info';
@@ -459,7 +459,7 @@ export function meetingPage({ user, meeting, speakers = [], lines = [], chunks =
   ${speakerChips ? `<section class="card">
       <h2>${L('mt_naming_title')}</h2>
       <p class="note">${L('mt_naming_note')}</p>
-      ${pastNames.length ? `<p class="note">${L('mt_past_names', { names: pastNames.join('، ') })}</p>` : ''}
+      ${pastNames.length ? `<p class="note">${L('mt_past_names', { names: pastNames.join(', ') })}</p>` : ''}
       <form method="post" action="/web/meetings/${escapeHtml(meeting.id)}/speakers">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         ${speakerChips}
@@ -527,5 +527,3 @@ export function meetingPage({ user, meeting, speakers = [], lines = [], chunks =
 
   return page({ title: meeting.title || t(code, 'mt_title'), user, body, active: '/web/meetings', path: `/web/meetings/${meeting.id}`, theme, lang: code });
 }
-
-

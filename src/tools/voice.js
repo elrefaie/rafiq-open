@@ -1,18 +1,18 @@
-// أداة الصوت: بتحوّل نص لفويس نوت بالعامية وتبعته على تليجرام. نفس مسار
-// الأخبار (Gemini TTS + ffmpeg → OGG/Opus)، ولو التحويل فشل بيتبعت WAV.
+// The voice tool: turns text into a voice note and sends it on Telegram. The same path as the
+// news digest (Gemini TTS + ffmpeg -> OGG/Opus), and if the conversion fails a WAV is sent.
 import { buildVoiceNote } from '../tts.js';
 import { sendAudio, sendVoice } from '../telegram-api.js';
 
 export async function voiceTool(args = {}, user = {}) {
   const text = String(args.text || '').trim();
-  if (!text) return { ok: false, error: 'محتاج النص اللي هيتقال في الفويس.' };
-  if (text.length > 1200) return { ok: false, error: 'النص طويل على فويس واحد. قصّره شوية.' };
+  if (!text) return { ok: false, error: 'The text to speak is needed.' };
+  if (text.length > 1200) return { ok: false, error: 'The text is too long for one voice note. Shorten it.' };
 
   const chatId = user.chat_id;
-  if (!chatId) return { ok: false, error: 'مفيش شات مربوط بالمستخدم.' };
+  if (!chatId) return { ok: false, error: 'No chat is linked to that user.' };
 
   const note = await buildVoiceNote(text);
-  // علامة على الدور: لو الفويس اتبعت، مش هنبعت نفس الكلام مكتوب كمان.
+  // A mark on the turn: if the voice note was sent, the same words are not also sent as text.
   if (user && typeof user === 'object') user.voiceSentText = text;
   if (note.kind === 'voice') await sendVoice(chatId, note.buffer);
   else await sendAudio(chatId, note.buffer);
@@ -21,6 +21,6 @@ export async function voiceTool(args = {}, user = {}) {
     kind: note.kind,
     rate: note.rate,
     channels: note.channels,
-    text: 'اتبعت فويس نوت.',
+    text: 'Voice note sent.',
   };
 }

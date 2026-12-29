@@ -1,6 +1,5 @@
-// المستخدمين: دلوقتي مالك واحد بس. الجدول والـ user_id على الرسائل والملاحظات
-// والتذكيرات موجودين من الأول، فأي حد ييجي بعدين بيكود دعوة بياخد صف لوحده
-// من غير أي إعادة كتابة.
+// Users: one owner for now. The table and the user_id on messages, notes and reminders exist from
+// the start, so anyone who arrives later with an invite code gets their own row without any rewrite.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -52,18 +51,18 @@ export async function createUser({
     });
     return rows[0];
   } catch (err) {
-    if (err.code === '23505') return findUserByChat(chatId); // اتسجل في نفس اللحظة
+    if (err.code === '23505') return findUserByChat(chatId); // registered at the same moment
     throw err;
   }
 }
 
-// بيحدد صاحب الرسالة: موجود؟ مالك جديد؟ عضو بكود دعوة؟ ولا حاجة (بيتجاهل).
+// Works out who the message is from: existing, a new owner, a member with an invite code, or nothing (ignored).
 export async function resolveUser({ chatId, displayName = null, inviteCode = null }) {
   if (!chatId) return null;
 
   const existing = await findUserByChat(chatId);
   if (existing) {
-    // الموقوف والملغي بنرجّعهم عشان الرد يقولهم إن الحساب مش شغال، مش نسكت.
+    // Suspended and removed users are returned so the reply can tell them the account is not active, not silence.
     if (existing.status !== 'active') return existing;
     await query(
       'UPDATE users SET last_seen_at = now(), display_name = COALESCE(display_name, $2) WHERE id = $1',
@@ -77,17 +76,17 @@ export async function resolveUser({ chatId, displayName = null, inviteCode = nul
 
   if (inviteCode && config.telegram.inviteCodes.includes(inviteCode)) {
     const used = await query('SELECT 1 FROM users WHERE invite_code = $1', [inviteCode]);
-    if (used.rowCount) return null; // الكود اتستخدم قبل كده
+    if (used.rowCount) return null; // the code was already used
     return createUser({ chatId, displayName, role: 'member', inviteCode });
   }
 
-  // أي حد جديد بيكلّم البوت من غير كود: بيتعمله حساب مستقل بحالة pending،
-  // وبيتبعت للمالك إشعار عشان يفعّله من /web/admin. مفيش وصول قبل الموافقة.
+  // Anyone new who messages the bot without a code: they get their own account in pending status,
+  // and the owner gets a notification so they can activate it from /web/admin. No access before approval.
   const created = await createUser({ chatId, displayName, role: 'member', status: 'pending' });
   return created ? { ...created, justCreated: true } : null;
 }
 
-// لو RF_OWNER_CHAT_ID متظبط، بنسجل المالك من الأول بدل ما نستنى أول /start.
+// If RF_OWNER_CHAT_ID is set, the owner is registered up front instead of waiting for the first /start.
 export async function ensureOwnerFromConfig() {
   if (!config.telegram.ownerChatId) return ownerUser();
   const owner = await ownerUser();
@@ -95,7 +94,7 @@ export async function ensureOwnerFromConfig() {
   return createUser({ chatId: config.telegram.ownerChatId, role: 'owner' });
 }
 
-// تفضيلات المستخدم (لغة/ثيم) — بتتغير من الشات أو من صفحة الويب، وبتتحفظ على حسابه.
+// User preferences (language/theme) - changed from the chat or from the web page, and saved on their account.
 export async function setPreferences(userId, { lang = null, theme = null } = {}) {
   const nextLang = lang === 'ar' || lang === 'en' ? lang : null;
   const nextTheme = theme === 'dark' || theme === 'light' ? theme : null;

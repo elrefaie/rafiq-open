@@ -1,64 +1,64 @@
-// أخبار اقتصادية مختصرة: بنقرا خلاصات RSS اقتصادية، ونمرّرها على فلتر صارم
-// (بلاستيك وخاماته، الدولار وسعر الصرف، الطاقة) عشان مانغرقش المستخدم بأخبار عامة.
-// كل خبر بيتسجل مرة واحدة في news_items، فالجديد بس اللي بيتبعت.
+// Short business news: we read business RSS feeds and pass them through a strict filter
+// (plastics and their raw materials, the dollar and the exchange rate, energy) so the user is not drowned in general news.
+// Every item is recorded once in news_items, so only new ones are sent.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
 import { parseRss } from './jobs.js';
 
 export const DEFAULT_KEYWORDS = [
-  // البلاستيك وخاماته
-  'بلاستيك',
-  'بوليمر',
-  'بتروكيماويات',
-  'نافتا',
-  'راتنج',
-  'خامات',
+  // Plastics and their raw materials
+  'plastic',
+  'polymer',
+  'petrochemicals',
+  'naphtha',
+  'resin',
+  'raw materials',
   'pp',
   'pe',
   'pvc',
   'pet',
-  // الدولار والجنيه
-  'دولار',
-  'الجنيه',
-  'سعر الصرف',
-  'المركزي',
-  // الطاقة
-  'طاقة',
-  'كهرباء',
-  'بترول',
-  'غاز',
-  'وقود',
-  'سولار',
+  // The dollar and the pound
+  'dollar',
+  'pound',
+  'exchange rate',
+  'central bank',
+  // Energy
+  'energy',
+  'electricity',
+  'petroleum',
+  'gas',
+  'fuel',
+  'diesel',
 ];
 
-// الذهب مستثنى: المالك بياخد قراءة ذهب لوحدها مرتين في اليوم، فمش عايزها هنا.
-export const GOLD_WORDS = ['ذهب', 'الدهب', 'gold', 'عيار', 'الأونصة', 'الاوقية', 'الأوقية'];
+// Gold is excluded: the owner gets a separate gold reading twice a day, so it is not wanted here.
+export const GOLD_WORDS = ['gold', 'bullion', 'ounce', 'karat'];
 
 export function isGoldNews(item) {
   const haystack = `${item.title} ${item.summary}`.toLowerCase();
   return GOLD_WORDS.some((word) => haystack.includes(word.toLowerCase()));
 }
 
-// المعيار الصارم: الخبر لازم يكون فيه تغيير مادي فعلي — رقم أو قرار —
-// وميكونش كلام سوق يومي ولا حركة طفيفة.
-const NUMBER = /[0-9٠-٩]/;
+// The strict bar: an item must carry a real material change - a number or a decision -
+// and must not be daily market chatter or a tiny move.
+const NUMBER = /[0-9]/;
 const DECISION_WORDS = [
-  'قرار',
-  'تعريفة',
-  'رسم جمركي',
-  'رسوم جمركية',
-  'البنك المركزي',
-  'تثبيت الفائدة',
-  'رفع الفائدة',
-  'خفض الفائدة',
-  'قرار حكومي',
-  'وزارة',
-  'هيئة',
-  'تعاقد',
-  'توريد',
+  'decision',
+  'tariff',
+  'customs duty',
+  'customs duties',
+  'central bank',
+  'rate held',
+  'rate hike',
+  'rate cut',
+  'government decision',
+  'ministry',
+  'authority',
+  'contract',
+  'supply',
 ];
-const SMALL_MOVE = ['طفيف', 'طفيفة', 'طفيفا', 'بشكل محدود', 'محدودة', 'استقرار'];
+const SMALL_MOVE = ['slight', 'slightly', 'modest', 'marginally', 'limited', 'stable'];
 
 export function hasHardSignal(item) {
   const haystack = `${item.title} ${item.summary}`;
@@ -66,21 +66,21 @@ export function hasHardSignal(item) {
   return DECISION_WORDS.some((word) => haystack.includes(word));
 }
 
-// تحديثات سعر الصرف اليومية مش أخبار: بنرفضها إلا لو فيها قرار.
-const DAILY_PRICE = /(سعر الدولار اليوم|آخر تحديث لسعر|تحديث لحظي|سعر الدولار .{0,20}اليوم|أسعار العملات اليوم)/;
+// Daily exchange-rate updates are not news: we reject them unless they carry a decision.
+const DAILY_PRICE = /(dollar price today|latest price update|live update|exchange rates today)/;
 
-// نشرات العملات اليومية: «سعر الدينار الكويتي اليوم»، «اليورو يتراجع بمنتصف
-// التعاملات»، «اعرف سعر الدولار بكام في البنوك». دي بتغرق الفويس ومش أخبار،
-// إلا لو فيها قرار أو رقم في سعر خام/منتج (زي سعر طن البولي إيثيلين).
-const CURRENCY_QUOTE = /سعر\s+(الدولار|اليورو|الإسترليني|الاسترليني|الدينار|الريال|الدرهم|الين|اليوان|الروبل|الليرة)/;
-const CURRENCY_VS_POUND = /(الدولار|اليورو|الإسترليني|الاسترليني|الدينار|الريال|الدرهم).{0,30}(مقابل الجنيه|أمام الجنيه|امام الجنيه|في البنوك|فى البنوك|بكام)/;
-const SESSION_TALK = /(منتصف|ختام|يختتم|ختتم|نهاية|بداية)\s+تعاملات/;
-const ROUND_THE_CLOCK = /على مدار الساعة/;
+// Daily currency bulletins: "the euro slips in mid-session",
+// "see the dollar rate at the banks". They flood the voice note and are not news,
+// unless they carry a decision or a price for a raw material or product (like the price of a tonne of polyethylene).
+const CURRENCY_QUOTE = /(dollar|euro|sterling|pound|dinar|riyal|dirham|yen|yuan|ruble|lira)\s+(price|rate)/i;
+const CURRENCY_VS_POUND = /(dollar|euro|sterling|dinar|riyal|dirham).{0,30}(against the pound|at the banks|how much)/i;
+const SESSION_TALK = /(mid|end of|start of)\s+(session|trading)/i;
+const ROUND_THE_CLOCK = /around the clock/i;
 
 export function isCurrencyRoundup(item) {
-  const title = String(item.title || '');
+  const title = String(item.title || '').toLowerCase();
   if (DECISION_WORDS.some((word) => title.includes(word))) return false;
-  // الذهب ليه قراءته اليومية عند المالك، فمش بيتشال هنا.
+  // Gold has its own daily reading for the owner, so it is not removed here.
   if (GOLD_WORDS.some((word) => title.toLowerCase().includes(word.toLowerCase()))) return false;
   return CURRENCY_QUOTE.test(title)
     || CURRENCY_VS_POUND.test(title)
@@ -89,7 +89,7 @@ export function isCurrencyRoundup(item) {
 }
 
 export function isDailyPrice(item) {
-  const title = String(item.title || '');
+  const title = String(item.title || '').toLowerCase();
   if (DECISION_WORDS.some((word) => title.includes(word))) return false;
   return DAILY_PRICE.test(title) || isCurrencyRoundup(item);
 }
@@ -101,11 +101,11 @@ export function isNoise(item) {
 
 export function matchesNews(item, keywords = DEFAULT_KEYWORDS) {
   const haystack = `${item.title} ${item.summary}`.toLowerCase();
-  // الفلتر صارم: لازم كلمة من القايمة، ومش بنقبل عنوان قصير أوي (غالبًا مش خبر).
+  // The filter is strict: a word from the list is required, and a very short title is rejected (it usually is not news).
   if (String(item.title || '').trim().length < 15) return false;
   if (isNoise(item)) return false;
   if (isDailyPrice(item)) return false;
-  // لازم كلمة موضوعية + إشارة صلبة (رقم أو قرار)
+  // A topic word plus a hard signal (a number or a decision) is required
   if (!keywords.some((word) => haystack.includes(word.toLowerCase()))) return false;
   return hasHardSignal(item);
 }
@@ -148,7 +148,7 @@ export async function saveNewNews(items) {
   return fresh;
 }
 
-// الأخبار اللي اتسجلت ولسه ما اتبعتتش (بتتبعت أول ما النافذة تفتح).
+// Items recorded but not sent yet (sent as soon as the window opens).
 export async function unsentNews(limit = 5) {
   const { rows } = await query(
     'SELECT id, title, link, summary FROM news_items WHERE sent_at IS NULL ORDER BY id ASC LIMIT $1',
@@ -157,7 +157,7 @@ export async function unsentNews(limit = 5) {
   return rows;
 }
 
-// الأخبار القديمة بتتشال: فويس النهاردة مش هيتكلم عن خبر من أسبوع.
+// Old items are dropped: today voice note will not talk about a week-old item.
 export const NEWS_MAX_AGE_HOURS = 48;
 
 export async function expireOldNews(hours = NEWS_MAX_AGE_HOURS) {
@@ -170,8 +170,8 @@ export async function expireOldNews(hours = NEWS_MAX_AGE_HOURS) {
   return rowCount || 0;
 }
 
-// الأخبار اللي اتسجلت قبل ما الفلتر يتشد ماينفعش تتكلم في الفويس. بنشيلها وقت
-// الإرسال كمان مش وقت التسجيل بس، عشان المخزون القديم ما يوصلش للصوت.
+// Items recorded before the filter was tightened must not reach the voice note. We drop them at
+// send time too, not only at record time, so the old stock never reaches the audio.
 export async function pruneRejectedNews({ keywords = config.news.keywords, limit = 200 } = {}) {
   const { rows } = await query(
     'SELECT id, title, summary FROM news_items WHERE sent_at IS NULL ORDER BY id ASC LIMIT $1',
@@ -192,33 +192,33 @@ export async function markNewsSent(ids) {
   return rowCount;
 }
 
-// الخبر لازم يتقال، واللينك يبقى مصدر في الآخر — مش لينك لوحده.
+// The item itself must be said, with the link as a source at the end - not a link alone.
 export function formatNewsDigest(items) {
-  const lines = ['📰 أخبار تهمك', ''];
+  const lines = ['📰 News for you', ''];
   for (const item of items.slice(0, 3)) {
     lines.push(`• ${item.title}`);
     const summary = String(item.summary || '').replace(/\s+/g, ' ').trim();
     if (summary) lines.push(summary.slice(0, 240));
-    lines.push(`المصدر: ${item.link}`, '');
+    lines.push(`Source: ${item.link}`, '');
   }
   return lines.join('\n').trim();
 }
 
-// أهمية الخبر: قرار أو رقم في السعر بيهم أكتر من نشرة أسعار يومية.
-// الرقم ده هو اللي بيرتّب الفويس، فالأهم بيتقال الأول.
-const PRICE_TITLE = /(سعر (الدولار|اليورو|الجنيه|الدينار|الريال|الإسترليني|الدرهم)|منتصف التعاملات|ختام التعاملات|أسعار العملات)/;
+// Item importance: a decision or a price figure matters more than a daily price bulletin.
+// This number orders the voice note, so the most important is said first.
+const PRICE_TITLE = /(price of (the )?(dollar|euro|pound|dinar|riyal|sterling|dirham)|mid-session|end of session|currency rates)/i;
 
 export function newsImportance(item) {
   const haystack = `${item.title || ''} ${item.summary || ''}`;
   let score = 0;
   if (DECISION_WORDS.some((word) => haystack.includes(word))) score += 3;
-  if (/%|٪/.test(haystack)) score += 2;
+  if (/%/.test(haystack)) score += 2;
   if (NUMBER.test(haystack)) score += 1;
   if (PRICE_TITLE.test(String(item.title || ''))) score -= 3;
   return score;
 }
 
-// ترتيب ثابت: الأهم الأول، ولو التساوي فالأقدم الأول (مفيش خبر بيتنسى).
+// A stable order: most important first, and on a tie the older one first (no item is forgotten).
 export function rankNews(items) {
   return items
     .map((item, index) => ({ item, index, score: newsImportance(item) }))
@@ -226,18 +226,18 @@ export function rankNews(items) {
     .map((entry) => entry.item);
 }
 
-// حدود الفويس: أقصر من دقيقة ونص، وأهم ٦ أخبار بالكتير في فويس واحد.
+// Voice limits: shorter than a minute and a half, and at most the 6 most important items in one voice note.
 export const VOICE_ITEMS_MAX = 6;
 export const VOICE_SECONDS_MAX = 85;
 
-// قص على آخر كلمة كاملة: الكلمة المقطوعة في نصها بتطلع وحشة في السماع.
+// Cut at the last whole word: a word cut in the middle sounds bad when heard.
 export function trimToWords(value, max) {
   const clean = String(value || '').trim();
   if (!max || clean.length <= max) return clean;
   const cut = clean.slice(0, max);
   const space = cut.lastIndexOf(' ');
   const body = space > max * 0.6 ? cut.slice(0, space) : cut;
-  return body.replace(/[\s،,؛;:.!؟\-–—]+$/u, '').trim();
+  return body.replace(/[\s,;:.!?-]+$/u, '').trim();
 }
 
 function spokenText(value, max = 0) {
@@ -250,12 +250,12 @@ function spokenText(value, max = 0) {
   return max ? trimToWords(clean, max) : clean;
 }
 
-// نص الفويس: أهم الأخبار الأول، جمل قصيرة بالعامية، من غير لينكات ولا إيموجي.
-// الطول الحقيقي بيتقاس بعد التوليد في scheduler.js، والقص بيحصل بالقياس.
+// The voice text: the most important items first, short sentences, with no links and no emoji.
+// The real length is measured after generation in scheduler.js, and the cut follows that measurement.
 export function newsVoiceScript(items) {
   const ranked = rankNews(items).slice(0, VOICE_ITEMS_MAX);
   if (!ranked.length) return '';
-  const lines = ['أخبار تهمك النهاردة.'];
+  const lines = ['News for you today.'];
   for (const item of ranked) {
     const title = spokenText(item.title);
     if (!title) continue;
@@ -263,8 +263,8 @@ export function newsVoiceScript(items) {
       .replace(/https?:\/\/\S+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .split(/(?<=[.!؟])\s/)[0];
-    // العنوان الطويل بيكفي لوحده؛ التفصيل بيتقال بس لو فيه مكان.
+      .split(/(?<=[.!?])\s/)[0];
+    // A long title is enough on its own; the detail is said only when there is room.
     const detail = title.length >= 90 ? '' : spokenText(firstSentence, 110);
     lines.push(detail && detail !== title ? `${title}. ${detail}` : title);
   }
@@ -276,7 +276,7 @@ export async function checkNews({ feeds = config.news.feeds, keywords = config.n
   const matching = items.filter((item) => matchesNews(item, keywords));
   const fresh = await saveNewNews(matching);
   if (fresh.length) logger.info('new news items', { source: 'news', count: fresh.length });
-  // بنسجّل نتيجة كل فحص عشان نفرّق بين «المصدر واقف» و«مفيش خبر عدّى الفلتر».
+  // We record the result of every scan so we can tell a dead source from a scan where nothing passed the filter.
   const stats = {
     at: new Date().toISOString(),
     feeds: feeds.length,
@@ -290,4 +290,3 @@ export async function checkNews({ feeds = config.news.feeds, keywords = config.n
   ).catch((err) => logger.error('news scan stats failed', err, { source: 'news' }));
   return { ...stats, fresh };
 }
-

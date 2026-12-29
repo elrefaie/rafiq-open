@@ -1,6 +1,6 @@
-// موديول «منجز» جوه رفيق: تاسكات، مشاريع، وقرارات اجتماعات.
-// كل حاجة هنا مكتفية بذاتها: الجداول بتتعمل أول استخدام (IF NOT EXISTS)،
-// والـAPI محمي بمفتاح من البيئة (MONJAZ_API_KEY) — مفيش مفتاح في الكود.
+// The tracker module inside Rafiq: tasks, projects and meeting decisions.
+// Everything here is self contained: the tables are created on first use (IF NOT EXISTS),
+// and the API is protected by a key from the environment (MONJAZ_API_KEY) - no key lives in the code.
 import crypto from 'node:crypto';
 import { syncTaskStatus } from '../tools/monjaz.js';
 import { query } from '../db.js';
@@ -12,7 +12,7 @@ import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, readSession, sessionSecret } f
 
 const TZ = 'Africa/Cairo';
 
-// ---------- الجداول ----------
+// ---------- Tables ----------
 
 let tablesReady = false;
 
@@ -60,9 +60,9 @@ async function ensureTables() {
   tablesReady = true;
 }
 
-// ---------- تطبيع القيم ----------
+// ---------- Normalizing values ----------
 
-const CLOSED_WORDS = ['closed', 'done', 'completed', 'مقفول', 'مغلق', 'اتقفل', 'مكتمل', 'منتهي'];
+const CLOSED_WORDS = ['closed', 'done', 'completed', 'finished', 'resolved'];
 
 function text(value, max = 500) {
   return String(value ?? '').trim().slice(0, max);
@@ -77,7 +77,7 @@ function statusKey(value) {
 function ownerKey(value) {
   const v = text(value, 80).toLowerCase();
   if (!v) return '';
-  const mine = ['ahmed', 'ahmed elrefaie', 'المالك', 'المالك الرفاعي', 'me', 'أنا'];
+  const mine = ['owner', 'me', 'myself'];
   return mine.includes(v) ? 'ahmed' : v;
 }
 
@@ -91,42 +91,26 @@ function dateOrNull(value) {
   return parsed.toISOString().slice(0, 10);
 }
 
-// ---------- تصنيف المشروع ----------
+// ---------- Project classification ----------
 
-// نفس قواعد شيت «مُنجَز» (تبويب القواعد A2:B22): أول قاعدة بتطابق هي اللي
-// بتحدد المشروع، المطابقة مش بتفرق بين حروف كبيرة وصغيرة، والافتراضي «شخصي».
+// The same rules as a tracker sheet (a rules tab A2:B22): the first rule that matches
+// decides the project, matching ignores case, and the default is Personal.
 const PROJECT_RULES = [
-  [/amon_archive|Amon archive/i, 'أمون بلاست'],
-  [/\bSafe\b|سيف|hts_safe|\bBCC\b/i, 'سيف'],
-  [/مياه|CWC|NMISBL|سوهاج|Sohag|تحصيلي|TAHSILI/i, 'مياه القاهرة'],
-  [/مرسل|Mursil|\bETA\b|الفاتورة الإلكترونية/i, 'مرسل'],
-  [/بالعربي يا هندسة|على قناة/i, 'القنوات'],
-  [/زكاة|ZATCA|الفوترة|فوترة|Khatam|كحتم|الموجة/i, 'الزكاة/ZATCA'],
-  [/حصاد|HASAD/i, 'حصاد'],
-  [/حصر|Hasr/i, 'حصر'],
-  [/رصد |Rasd/i, 'رصد'],
-  [/\bOCC\b/i, 'OCC'],
-  [/DTB|البوابة الموحدة/i, 'DTB'],
-  [/رفيق|Rafiq|Refaie Engine|Piston/i, 'رفيق'],
-  [/أرشيف|ارشيف|Archive/i, 'الأرشيف'],
-  [/يوتيوب|YouTube/i, 'القنوات'],
-  [/انترفيو SME|REACH Group|ssc-hr/i, 'الوظايف والفريلانس'],
-  [/أمون|امون|Amon|المصنع|مصنع|factory|Factory|محمد|بلاستيك|plastic|toll|غسيل|البورتال|اليومية|المرتبات|كروت تهاني|توت عنخ آمون|كجم|Operation Research/i, 'أمون بلاست'],
-  [/فريق HTS|سبورة|لائحة|HTS Unified|HTS schemas|\bHTS\b|جروب واتساب|7070/i, 'مهام فريق HTS'],
-  [/Google Drive|درايف|تيشيرت|iPhone|آيفون|ريلمي|كارت دولي/i, 'شخصي'],
-  [/قناة يوتيوب|قناة بالعربي|قنوات|بلاي ليست|Spotify|سبوتيفاي|شورت|فيديو|Billing/i, 'القنوات'],
-  [/وظيف|Jobs|jobs|فريلانس|مستقل|Mostaql|Upwork|CV|بورتفوليو|Portfolio|LinkedIn|لينكد\s*إن|انترفيو|مجندة|راتب|Salary|تقديم|سيرة ذاتية|عرض على مشروع|داتا|بيع مجموعات|دخل من الموبايل/i, 'الوظايف والفريلانس'],
-  [/كورس|دورة|تعلم|OIC|OCI|شهادة|شهادات|مذاكرة|كتاب|English|إنجليزي|مؤتمر|مؤتمرات|Chess|شطرنج|Node\.js|interview question/i, 'التعلم'],
-];
+  [/invoice|client|contract|supplier/i, 'Work'],
+  [/course|study|learn|book|exam/i, 'Learning'],
+  [/video|youtube|channel|podcast|playlist/i, 'Content'],
+  [/job|freelance|upwork|portfolio|cv|interview|salary/i, 'Jobs and freelance'],
+  [/home|family|personal|phone|ticket/i, 'Personal'],
+].map(([pattern, project]) => [pattern, project]);
 
 export function classifyProject(title) {
   const value = String(title || '');
-  if (!value.trim()) return 'شخصي';
+  if (!value.trim()) return 'Personal';
   for (const [pattern, project] of PROJECT_RULES) if (pattern.test(value)) return project;
-  return 'شخصي';
+  return 'Personal';
 }
 
-// ---------- الكتابة ----------
+// ---------- Writing ----------
 
 async function upsertTasks(items) {
   let saved = 0;
@@ -135,7 +119,7 @@ async function upsertTasks(items) {
     const id = text(item?.id, 120);
     const title = text(item?.title, 400);
     if (!id || !title) {
-      skipped.push(id || title || '(بدون)');
+      skipped.push(id || title || '(none)');
       continue;
     }
     const status = statusKey(item?.status);
@@ -162,7 +146,7 @@ async function upsertTasks(items) {
   return { saved, skipped };
 }
 
-// اللقطة ممكن تعلّم اللي مش موجود فيها إنه اتقفل — بس بطلب صريح من المرسل.
+// A snapshot can mark what is missing from it as closed - but only on an explicit request from the sender.
 async function closeMissing(ids) {
   const list = (Array.isArray(ids) ? ids : []).map((id) => text(id, 120)).filter(Boolean);
   const { rowCount } = await query(
@@ -203,10 +187,10 @@ async function upsertMeeting(meeting) {
   return decisions.length;
 }
 
-// ---------- النقاط (sub-items) ----------
+// ---------- Checkpoints (sub-items) ----------
 
-// معرّف ثابت للنقطة لو مفيش id: نفس التاسك + نفس العنوان = نفس النقطة،
-// عشان التحديث المتكرر مايعملش نسخ مكررة.
+// A stable checkpoint id when there is no id: same task plus same title is the same checkpoint,
+// so a repeated update does not create duplicates.
 function itemId(taskId, title, index) {
   return 'i' + crypto.createHash('sha1').update(`${taskId}|${title}|${index}`).digest('hex').slice(0, 15);
 }
@@ -234,7 +218,7 @@ async function upsertItems(taskId, items, replace = true) {
   return clean.length;
 }
 
-// النسبة محسوبة من النقاط نفسها (مش رقم مكتوب بإيد).
+// The percentage is computed from the checkpoints themselves (not a hand-typed number).
 async function itemsProgress(taskIds = null) {
   const { rows } = await query(
     `SELECT task_id, id, title, done, position
@@ -261,12 +245,12 @@ async function toggleItem(itemIdValue, done) {
     [text(itemIdValue, 80), done === true],
   );
   const row = rows[0] || null;
-  // التاسك بيتقفل/يتفتح مع آخر نقطة.
+  // The task closes and reopens with its last checkpoint.
   if (row) await syncTaskStatus(row.task_id).catch(() => {});
   return row;
 }
 
-// ---------- القراءة ----------
+// ---------- Reading ----------
 
 const EMPTY_SUMMARY = { total: 0, open: 0, closed: 0, closed_month: 0, avg_open_days: null, overdue_14: 0 };
 
@@ -291,7 +275,7 @@ async function summaryFor(ownerFilter = null) {
 
 async function projectsList() {
   const { rows } = await query(
-    `SELECT COALESCE(NULLIF(project, ''), 'بدون مشروع') AS project,
+    `SELECT COALESCE(NULLIF(project, ''), 'No project') AS project,
             count(*)::int AS total,
             count(*) FILTER (WHERE status = 'open')::int AS open,
             count(*) FILTER (WHERE status = 'closed')::int AS closed
@@ -308,7 +292,7 @@ async function listTasks({ ownerFilter = null, project = null, status = null, li
             GREATEST(0, ((now() AT TIME ZONE $5)::date - opened_at))::int AS age_days
        FROM monjaz_tasks
       WHERE ($1::text IS NULL OR owner_key = $1)
-        AND ($2::text IS NULL OR COALESCE(NULLIF(project, ''), 'بدون مشروع') = $2)
+        AND ($2::text IS NULL OR COALESCE(NULLIF(project, ''), 'No project') = $2)
         AND ($3::text IS NULL OR status = $3)
       ORDER BY (status = 'open') DESC, opened_at ASC NULLS LAST, id ASC
       LIMIT $4`,
@@ -328,52 +312,52 @@ async function recentMeetings(limit = 5) {
   return rows;
 }
 
-// ---------- الصفحة ----------
+// ---------- Page ----------
 
 const L = {
   ar: {
-    title: 'منجز',
-    intro: 'تاسكات المشاريع ومين عليه الدور، وقرارات الاجتماعات اللي اتأكدت.',
-    tab_ahmed: 'المالك',
-    tab_all: 'الكل',
-    total: 'إجمالي التاسكات',
-    open: 'مفتوح',
-    closed: 'اتقفل',
-    closed_month: 'اتقفل الشهر ده',
-    rate: 'نسبة الإغلاق',
-    avg_age: 'متوسط عمر المفتوح',
-    overdue: 'متأخر أكتر من ١٤ يوم',
-    day: 'يوم',
-    project: 'المشروع',
-    filter: 'فلتر',
-    all_projects: 'كل المشاريع',
-    task: 'التاسك',
-    status: 'الحالة',
-    opened: 'اتفتح في',
-    age: 'كام يوم',
-    owner: 'عليه الدور',
-    by_project: 'لكل مشروع',
-    meetings: 'آخر قرارات الاجتماعات',
-    no_meetings: 'مفيش اجتماعات متسجلة لسه.',
-    no_tasks: 'مفيش تاسكات في الاختيار ده.',
-    updated: 'آخر تحديث',
-    status_open: 'مفتوح',
-    status_closed: 'اتقفل',
-    empty: 'لسه مفيش داتا — أول ما تتستقبل لقطة تاسكات الأرقام هتظهر هنا.',
-    yours: 'أرقامك انت',
-    on_you: 'عليك انت',
-    on_you_hint: 'تاسك مفتوح باسمك',
-    progress: 'الإنجاز',
-    points: 'نقاط كل تاسك',
-    no_points: 'مفيش نقاط مسجلة لسه.',
-    mark_done: 'علّم إنها خلصت',
-    mark_undone: 'ارجّعها ناقصة',
-    pct_of: 'خلص منها',
+    title: 'Tracker',
+    intro: 'Project tasks, whose turn it is, and the meeting decisions that were confirmed.',
+    tab_owner: 'Owner',
+    tab_all: 'All',
+    total: 'Total tasks',
+    open: 'Open',
+    closed: 'Closed',
+    closed_month: 'Closed this month',
+    rate: 'Closure rate',
+    avg_age: 'Average open age',
+    overdue: 'Overdue by more than 14 days',
+    day: 'days',
+    project: 'Project',
+    filter: 'Filter',
+    all_projects: 'All projects',
+    task: 'Task',
+    status: 'Status',
+    opened: 'Opened',
+    age: 'Days',
+    owner: 'Owner',
+    by_project: 'By project',
+    meetings: 'Latest meeting decisions',
+    no_meetings: 'No meetings recorded yet.',
+    no_tasks: 'No tasks in this selection.',
+    updated: 'Last update',
+    status_open: 'Open',
+    status_closed: 'Closed',
+    empty: 'No data yet - the numbers appear as soon as a task snapshot arrives.',
+    yours: 'Your numbers',
+    on_you: 'On you',
+    on_you_hint: 'an open task in your name',
+    progress: 'Progress',
+    points: 'Checkpoints per task',
+    no_points: 'No checkpoints recorded yet.',
+    mark_done: 'Mark it done',
+    mark_undone: 'Mark it not done',
+    pct_of: 'Done',
   },
   en: {
     title: 'Monjaz',
     intro: 'Project tasks, who owns what, and confirmed meeting decisions.',
-    tab_ahmed: 'Owner',
+    tab_owner: 'Owner',
     tab_all: 'All',
     total: 'Total tasks',
     open: 'Open',
@@ -430,7 +414,7 @@ export function monjazPage({
   const mine = ahmed || summary;
   const mineRate = mine.total ? Math.round((mine.closed / mine.total) * 100) : 0;
   const pct = (value) => Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
-  const bar = (value) => `<div class="mj-bar" role="img" aria-label="${pct(value)}٪"><span style="width:${pct(value)}%"></span></div>`;
+  const bar = (value) => `<div class="mj-bar" role="img" aria-label="${pct(value)}%"><span style="width:${pct(value)}%"></span></div>`;
 
   const bigCard = (label, value, hint = '', extra = '') => `<div class="mj-big ${extra}"><span class="mj-k">${escapeHtml(label)}</span><strong class="mj-big-v num">${escapeHtml(value)}</strong>${hint ? `<span class="mj-h">${escapeHtml(hint)}</span>` : ''}</div>`;
 
@@ -444,7 +428,7 @@ export function monjazPage({
     const closed = task.status === 'closed';
     const prog = progress.get(task.id);
     const progressCell = prog && prog.total
-      ? `<div class="mj-prog">${bar(prog.percent)}<b>${num(prog.percent)}٪</b> <span class="mj-h">${num(prog.done)}/${num(prog.total)}</span></div>`
+      ? `<div class="mj-prog">${bar(prog.percent)}<b>${num(prog.percent)}%</b> <span class="mj-h">${num(prog.done)}/${num(prog.total)}</span></div>`
       : '<span class="mj-h">—</span>';
     return `<tr class="${closed ? 'mj-closed' : ''}">
       <td class="mj-t">${escapeHtml(task.title)}</td>
@@ -470,7 +454,7 @@ export function monjazPage({
         <span class="mj-item-t">${escapeHtml(item.title)}</span>
       </li>`).join('');
       return `<article class="mj-task">
-        <header><strong>${escapeHtml(task.title)}</strong><span class="mj-pct">${num(prog.percent)}٪</span></header>
+        <header><strong>${escapeHtml(task.title)}</strong><span class="mj-pct">${num(prog.percent)}%</span></header>
         ${bar(prog.percent)}
         <p class="mj-h">${escapeHtml(s.pct_of)} ${num(prog.done)}/${num(prog.total)}</p>
         <ul class="mj-items">${points}</ul>
@@ -532,20 +516,20 @@ export function monjazPage({
     .mj-items li { display: flex; align-items: flex-start; gap: 8px; }
     .mj-items form { margin: 0; }
     .mj-check { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 999px; border: 1px solid var(--border, #DDE3EA); background: transparent; color: var(--ok, #17703C); font-size: 15px; line-height: 1; cursor: pointer; }
-    /* النقط اللي خلصت: علامة ✓ + لون باهت. الشطب على العربي بيقص الحروف ويصعّب القراية. */
+  /* Finished checkpoints: a tick plus a faded color. Strikethrough clips letters and hurts reading. */
     .mj-items li.is-done .mj-item-t { text-decoration: none; opacity: .55; }
     @media (min-width: 720px) { .mj-hero-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   </style>
   <div class="mj-wrap">
     <h1>${escapeHtml(s.title)}</h1>
     <p class="note">${escapeHtml(s.intro)}</p>
-    <div class="mj-tabs">${tabLink('ahmed', s.tab_ahmed)}${tabLink('all', s.tab_all)}</div>
+    <div class="mj-tabs">${tabLink('ahmed', s.tab_owner)}${tabLink('all', s.tab_all)}</div>
     <section class="mj-hero" aria-label="${escapeHtml(s.yours)}">
       <span class="mj-hero-k">${escapeHtml(s.yours)}</span>
       <div class="mj-hero-grid">
         ${bigCard(s.on_you, num(mine.open), s.on_you_hint, 'mj-on')}
         ${bigCard(s.overdue, num(mine.overdue_14))}
-        ${bigCard(s.rate, `${num(mineRate)}٪`, `${num(mine.closed)}/${num(mine.total)}`)}
+        ${bigCard(s.rate, `${num(mineRate)}%`, `${num(mine.closed)}/${num(mine.total)}`)}
         ${bigCard(s.closed_month, num(mine.closed_month))}
       </div>
       <p class="mj-h">${escapeHtml(s.total)}: ${num(mine.total)} · ${escapeHtml(s.avg_age)}: ${mine.avg_open_days == null ? '—' : num(mine.avg_open_days)} ${escapeHtml(s.day)}</p>
@@ -574,7 +558,7 @@ export function monjazPage({
   return page({ title: s.title, user, body, active: '/web/monjaz', theme, lang: code });
 }
 
-// ---------- أدوات الجلسة ----------
+// ---------- Session helpers ----------
 
 function parseCookies(req) {
   const raw = String(req.headers.cookie || '');
@@ -619,14 +603,14 @@ function sendHtml(res, status, html, headers = {}) {
 }
 
 function notFound(res) {
-  return sendHtml(res, 404, '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>404</title><p style="font-family:system-ui;padding:24px">الصفحة مش موجودة.</p></html>');
+  return sendHtml(res, 404, '<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><title>404</title><p style="font-family:system-ui;padding:24px">Page not found.</p></html>');
 }
 
-// ---------- المفتاح ----------
+// ---------- The key ----------
 
 function apiKeyOk(req) {
   const expected = String(process.env.MONJAZ_API_KEY || '').trim();
-  if (!expected) return { ok: false, status: 503, error: 'MONJAZ_API_KEY مش متظبط' };
+  if (!expected) return { ok: false, status: 503, error: 'MONJAZ_API_KEY is not configured' };
   const given = String(req.headers['x-monjaz-key'] || '').trim();
   if (!given) return { ok: false, status: 401, error: 'missing key' };
   const a = Buffer.from(given);
@@ -641,7 +625,7 @@ async function readJson(req) {
   return JSON.parse(raw);
 }
 
-// ---------- الراوتس ----------
+// ---------- Routes ----------
 
 async function monjazGet(req, res, url) {
   const user = await currentUser(req);
@@ -650,14 +634,14 @@ async function monjazGet(req, res, url) {
     res.end();
     return;
   }
-  // الصفحة دي فيها بيانات شغل — للمالك بس.
+  // This page holds work data - owner only.
   if (user.role !== 'owner') return notFound(res);
 
   try {
     await ensureTables();
   } catch (err) {
     logger.error('monjaz tables failed', err, { source: 'monjaz' });
-    return sendHtml(res, 500, '<!doctype html><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">تعذر تحضير جداول منجز.</p>');
+    return sendHtml(res, 500, '<!doctype html><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">Could not prepare the tracker tables.</p>');
   }
 
   const tab = url.searchParams.get('tab') === 'all' ? 'all' : 'ahmed';
@@ -731,7 +715,7 @@ async function meetingsIngest(req, res) {
   }
 }
 
-// تعليم نقطة خلصت أو رجوعها (من الصفحة نفسها، للمالك بس).
+// Marking a checkpoint done or not (from the page itself, owner only).
 async function itemTogglePage(req, res) {
   const user = await currentUser(req);
   if (!user) {
@@ -747,7 +731,7 @@ async function itemTogglePage(req, res) {
   const a = Buffer.from(cookie);
   const b = Buffer.from(sent);
   if (!cookie || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return sendHtml(res, 403, '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">الطلب مرفوض.</p></html>');
+    return sendHtml(res, 403, '<!doctype html><html lang="en" dir="ltr"><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">Request refused.</p></html>');
   }
   try {
     await ensureTables();
@@ -759,7 +743,7 @@ async function itemTogglePage(req, res) {
   res.end();
 }
 
-// استقبال نقاط تاسك من برّه (نفس مفتاح الـAPI): بيستبدل النقاط أو يضيف عليها.
+// Receiving task checkpoints from outside (same API key): replaces the checkpoints or adds to them.
 async function itemsIngest(req, res) {
   const auth = apiKeyOk(req);
   if (!auth.ok) return sendJson(res, auth.status, { ok: false, error: auth.error });
@@ -805,7 +789,7 @@ async function summaryApi(req, res) {
   });
 }
 
-// ملخص منجز لصفحة الإدارة: كل تاسك ونسبته.
+// A tracker summary for the admin page: every task and its percentage.
 export async function monjazOverview(limit = 50) {
   await ensureTables();
   const tasks = await listTasks({ limit });

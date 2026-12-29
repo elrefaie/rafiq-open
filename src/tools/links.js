@@ -1,6 +1,6 @@
-// قراءة أي لينك: r.jina.ai بيحوّل الصفحة لنص عادي، مجاني ومن غير مفتاح.
-// الصفحات اللي بتحتاج تسجيل دخول أو JavaScript تقيل بترجع نص فاضي أو شبه فاضي،
-// فبنقول للمستخدم الحقيقة بدل ما نألّف له ملخص.
+// Reading any link: r.jina.ai turns the page into plain text, free and with no key.
+// Pages that need a sign-in or heavy JavaScript come back empty or nearly empty, so the user is
+// told the truth instead of being handed an invented summary.
 import { config } from '../config.js';
 
 const MAX_CHARS = 6000;
@@ -19,29 +19,29 @@ export function normalizeUrl(value) {
 }
 
 const WALL_HINTS =
-  /(sign in to continue|please sign in|log in to continue|enable javascript|checking your browser|captcha|تسجيل الدخول للمتابعة|فعّل الجافاسكريبت)/i;
+  /(sign in to continue|please sign in|log in to continue|enable javascript|checking your browser|captcha)/i;
 
 export async function readLink(rawUrl) {
   const url = normalizeUrl(rawUrl);
-  if (!url) return { ok: false, error: 'اللينك مش واضح. ابعتلي رابط كامل.' };
+  if (!url) return { ok: false, error: 'The link is not clear. Send a full URL.' };
 
   const res = await fetch(`${config.links.readerBase}/${url}`, {
     headers: {
-      // r.jina.ai بيرجّع نص عادي لما نطلب text/plain
+      // r.jina.ai returns plain text when text/plain is requested
       accept: 'text/plain',
       'user-agent': 'RafiqBot/1.0 (+https://example.com)',
     },
     signal: AbortSignal.timeout(45_000),
   });
   if (!res.ok) {
-    // الطلب اتعمل فعلًا: لازم الرد يوضح كود الحالة وإن ده مش معناه إن العنوان
-    // مش متاح، عشان الموديل مايقولش «مش قادر أوصل» على حاجة جربها.
+    // The request really went out: the reply has to state the status code and that it does not mean
+    // the address is unreachable, so the model does not say "I can't reach it" about something it tried.
     return {
       ok: false,
       attempted: true,
       via: 'reader',
       status: res.status,
-      error: `الطلب اتعمل فعلًا ورجع بكود ${res.status}. ده معناه إن الصفحة محمية أو مش موجودة، مش إن العنوان مش متاح.`,
+      error: `The request went out and came back with status ${res.status}. That means the page is protected or missing, not that the address is unreachable.`,
     };
   }
 
@@ -57,10 +57,9 @@ export async function readLink(rawUrl) {
       via: 'reader',
       status: res.status,
       blocked: true,
-      note: 'الصفحة دي بتحتاج تسجيل دخول أو بتعتمد على JavaScript تقيل، فمقدرتش أقرا محتواها كامل. ابعتلي نصها أو سكرين شوت وأنا ألخصه.',
+      note: 'This page needs a sign-in or relies on heavy JavaScript, so its content could not be read in full. Send the text or a screenshot and I will summarise it.',
     };
   }
 
   return { ok: true, url, text: text.slice(0, MAX_CHARS), blocked: false };
 }
-

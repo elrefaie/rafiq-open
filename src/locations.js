@@ -1,5 +1,5 @@
-// مواقع المستخدمين: بنحفظ آخر إحداثيات بعتها، وبنستخدمها في البرومبت عشان
-// رفيق يعرف هو فين. live location بيتحدّث من edited_message.
+// User locations: the last coordinates sent are stored and used in the prompt so Rafiq knows where
+// the user is. A live location is updated from edited_message.
 import { query } from './db.js';
 
 export async function saveLocation(userId, { lat, lon, accuracy = null, live = false }) {
@@ -27,7 +27,7 @@ export async function lastLocation(userId) {
 
 export function formatLocation(row) {
   if (!row) return '';
-  const accuracy = row.accuracy_m ? ` (±${Math.round(Number(row.accuracy_m))}م)` : '';
+  const accuracy = row.accuracy_m ? ` (±${Math.round(Number(row.accuracy_m))}m)` : '';
   const live = row.live ? ' (live)' : '';
   return `${Number(row.lat).toFixed(5)}, ${Number(row.lon).toFixed(5)}${accuracy}${live}`;
 }

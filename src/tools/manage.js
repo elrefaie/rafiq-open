@@ -1,6 +1,6 @@
-// أداة الإدارة: عرض/تعديل/إلغاء التذكيرات والملاحظات في أداة واحدة.
-// الإلغاء والحذف بيمرّوا على زرار تأكيد زي المصاريف بالظبط، ومفيش حاجة بتتمسح
-// قبل ما المستخدم يدوس. كل الاستعلامات بتتفلتر بـuser_id بتاع صاحب الشات.
+// The manage tool: list, edit and cancel reminders and notes in one tool.
+// Cancel and delete go through a confirmation button exactly like expenses, and nothing is deleted
+// before the user presses it. Every query is filtered by the chat owner's user_id.
 import { config } from '../config.js';
 import {
   cancelReminder,
@@ -43,66 +43,66 @@ export async function manageTool(args = {}, user = {}) {
 
   const id = Number(args.id);
   if (!Number.isFinite(id) || id <= 0) {
-    return { ok: false, error: 'محتاج رقم التذكير أو الملاحظة (اللي بين القوسين المربعين في القائمة).' };
+    return { ok: false, error: 'The reminder or note id is needed (the number in square brackets in the list).' };
   }
 
   if (action === 'edit') {
     if (kind === 'note') {
       const edited = await editNote(user.id, id, { title: args.title, body: args.body, tags: args.tags });
       if (!edited.ok) return edited;
-      return { ok: true, note: edited.note, text: `عدّلت الملاحظة [${edited.note.id}]: ${edited.note.title}` };
+      return { ok: true, note: edited.note, text: `Edited the note [${edited.note.id}]: ${edited.note.title}` };
     }
     const edited = await editReminder(user.id, id, { text: args.text, when: args.when, tz });
     if (!edited.ok) return edited;
     return {
       ok: true,
       reminder: edited.reminder,
-      text: `عدّلت التذكير [${edited.reminder.id}]: ${edited.reminder.text} — ${edited.due_at_local}`,
+      text: `Edited the reminder [${edited.reminder.id}]: ${edited.reminder.text} - ${edited.due_at_local}`,
     };
   }
 
   if (action === 'cancel') {
     const chatId = user.chat_id;
-    if (!chatId) return { ok: false, error: 'مفيش شات مربوط بالمستخدم.' };
+    if (!chatId) return { ok: false, error: 'No chat is linked to that user.' };
 
-    // بنتأكد إن الحاجة موجودة وملكه قبل ما نبعت الزرار أصلًا.
+    // The item is checked to exist and belong to them before the button is even sent.
     if (kind === 'note') {
       const note = await findNote(user.id, id);
-      if (!note) return { ok: false, error: 'مفيش ملاحظة بالرقم ده عندك.' };
-      await sendButtons(chatId, `متأكد إنك عايز تمسح الملاحظة دي؟\n\n[${note.id}] ${note.title}`, [
+      if (!note) return { ok: false, error: 'There is no note with that id on your account.' };
+      await sendButtons(chatId, `Are you sure you want to delete this note?\n\n[${note.id}] ${note.title}`, [
         [
-          { text: '✅ أيوه امسحها', callback_data: `mg:del:note:${note.id}` },
-          { text: '❌ لا سيبها', callback_data: `mg:no:note:${note.id}` },
+          { text: '✅ Yes, delete it', callback_data: `mg:del:note:${note.id}` },
+          { text: '❌ No, keep it', callback_data: `mg:no:note:${note.id}` },
         ],
       ]);
       return {
         ok: true,
         pending_confirm: true,
-        text: `بعتلتك زرار تأكيد على مسح الملاحظة [${note.id}]. مش هتتمسح غير لما تدوس.`,
+        text: `A confirmation button to delete the note [${note.id}] has been sent. Nothing is deleted until you press it.`,
       };
     }
 
     const reminder = await findReminder(user.id, id);
-    if (!reminder) return { ok: false, error: 'مفيش تذكير بالرقم ده عندك.' };
-    if (reminder.status !== 'pending') return { ok: false, error: 'التذكير ده مش منتظر أصلًا.' };
+    if (!reminder) return { ok: false, error: 'There is no reminder with that id on your account.' };
+    if (reminder.status !== 'pending') return { ok: false, error: 'That reminder is not pending anyway.' };
     await sendButtons(
       chatId,
-      `متأكد إنك عايز تلغي التذكير ده؟\n\n[${reminder.id}] ${reminder.text} — ${formatLocalFull(new Date(reminder.due_at), tz)}`,
+      `Are you sure you want to cancel this reminder?\n\n[${reminder.id}] ${reminder.text} - ${formatLocalFull(new Date(reminder.due_at), tz)}`,
       [
         [
-          { text: '✅ أيوه الغيه', callback_data: `mg:del:reminder:${reminder.id}` },
-          { text: '❌ لا سيبه', callback_data: `mg:no:reminder:${reminder.id}` },
+          { text: '✅ Yes, cancel it', callback_data: `mg:del:reminder:${reminder.id}` },
+          { text: '❌ No, keep it', callback_data: `mg:no:reminder:${reminder.id}` },
         ],
       ],
     );
     return {
       ok: true,
       pending_confirm: true,
-      text: `بعتلتك زرار تأكيد على إلغاء التذكير [${reminder.id}]. هيفضل زي ما هو لحد ما تدوس.`,
+      text: `A confirmation button to cancel the reminder [${reminder.id}] has been sent. It stays as it is until you press it.`,
     };
   }
 
-  return { ok: false, error: 'action لازم تكون list أو edit أو cancel.' };
+  return { ok: false, error: 'action must be list, edit or cancel.' };
 }
 
 export { cancelReminder, deleteNote };

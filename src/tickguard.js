@@ -1,8 +1,8 @@
-// حماية السكيچولر من التيك المعلّق: أي await مابيرجعش (شبكة، مزوّد، داتا)
-// كان بيخلي التيك يعلّق للأبد، والقفل يفضل مقفول، فالتذكيرات والخبر والملخص
-// مابيشتغلوش تاني لحد ما العملية تعيد التشغيل.
+// Protecting the scheduler from a stuck tick: any await that never returns (network, provider, data)
+// used to leave the tick hanging forever with the lock still held, so reminders, news and the summary
+// stopped until the process restarted.
 
-// بينفّذ الدالة وبيرجّع { value } أو { error } أو { timedOut: true } بعد المدة.
+// Runs the function and returns { value }, { error } or { timedOut: true } after the period.
 export function withTimeout(fn, ms) {
   return new Promise((resolve) => {
     let settled = false;
@@ -29,7 +29,7 @@ export function withTimeout(fn, ms) {
   });
 }
 
-// القفل بقى قديم لدرجة إننا نفكّه بدل ما نستنى تيك خلص خلاص.
+// The lock is old enough that it is released instead of waiting for a tick that is already done.
 export function isStaleLock(since, now, limitMs) {
   const started = Number(since) || 0;
   if (!started) return false;

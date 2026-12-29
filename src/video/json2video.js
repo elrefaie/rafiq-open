@@ -1,6 +1,6 @@
-// JSON2Video: بيركّب فيديو من مشاهد (نص/صور/صوت) وبيطلعه MP4.
-// مهم: ده مش توليد مشاهد من وصف زي فابلن، ده تركيب. من غير صور بيعمل
-// عناوين على خلفية، فبنستخدمه للنص اللي بيتقري أو للعناوين.
+// JSON2Video: assembles a video from scenes (text/images/audio) and renders an MP4.
+// Important: this is not scene generation from a description like Fablun, it is assembly. With no
+// images it makes titles on a background, so it is used for narrated text or for titles.
 import { config } from '../config.js';
 import { logger } from '../logger.js';
 
@@ -30,7 +30,7 @@ async function call(path, init = {}) {
   return data;
 }
 
-// النص بيتقسم لمشاهد، كل مشهد عنوان على الشاشة. أول ٤ سطور بس.
+// The text is split into scenes, each scene a title on screen. The first 4 lines only.
 export function buildMovie({ prompt, seconds = 10 }) {
   const duration = Math.min(Math.max(Number(seconds) || 10, 3), 60);
   const lines = String(prompt)
@@ -55,7 +55,7 @@ export async function make({ prompt, seconds = 10 }) {
   const movie = buildMovie({ prompt, seconds });
   const created = await call('/movies', { method: 'POST', body: JSON.stringify(movie) });
   const project = created.project;
-  if (!project) throw new Error('JSON2Video مارجّعش project id');
+  if (!project) throw new Error('JSON2Video returned no project id');
 
   const deadline = Date.now() + config.video.waitSeconds * 1000;
   while (Date.now() < deadline) {
@@ -73,12 +73,12 @@ export async function make({ prompt, seconds = 10 }) {
       };
     }
     if (status && DONE.has(status)) {
-      throw new Error(`JSON2Video ${status}: ${poll.movie?.message || 'الرندر وقف'}`);
+      throw new Error(`JSON2Video ${status}: ${poll.movie?.message || 'rendering stopped'}`);
     }
   }
 
   logger.warn('json2video render still running', { source: 'video.json2video', project });
-  throw new Error(`JSON2Video لسه بيرندر (رقم المشروع ${project}). قولي "النتيجة" بعد دقيقة.`);
+  throw new Error(`JSON2Video is still rendering (project ${project}). Ask for the result in a minute.`);
 }
 
 export async function status(project) {

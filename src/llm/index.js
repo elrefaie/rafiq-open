@@ -1,6 +1,6 @@
-// الراوتينج: كل طلب بيروح للموديل الأنسب، ولو وقع بنحوّل للتالي فوراً.
-// كل المزوّدين هنا مجانيين وبحدود، فالفكرة إننا نوزّع الحمل ونستفيد من كل واحد
-// في اللي هو أحسن فيه بدل ما نعلّق على مزوّد واحد.
+// Routing: every request goes to the best model for it, and if that one fails we switch to the next immediately.
+// Every provider here is free and rate limited, so the idea is to spread the load and use each one
+// where it is best instead of hanging on a single provider.
 import { config } from '../config.js';
 import { query } from '../db.js';
 import { logger } from '../logger.js';
@@ -23,21 +23,21 @@ const clients = {
   nvidia: createClient({ name: 'nvidia', ...config.llm.nvidia }),
 };
 
-// ترتيب التفضيل لكل نوع طلب. الأول هو المفضل، والباقي بدائل لو رجع 429 أو خطأ.
+// Preference order per request kind. The first is preferred; the rest are fallbacks if one returns 429 or an error.
 const CHAINS = {
-  // الوسائط (صورة/PDF/صوت) محتاجة مزوّد شايفها
+  // Media (image, PDF, audio) needs a provider that can see it
   vision: ['gemini', 'openrouter', 'groq', 'cloudflare', 'openai', 'githubModels'],
-  // الكود: جروق أسرع وأقوى في الكود في المجاني
+  // Code: Groq is the fastest and strongest on code among the free ones
   code: ['groq', 'nvidia', 'cloudflare', 'gemini', 'openrouter', 'openai', 'githubModels'],
-  // النص الطويل: جيميناي عنده أكبر سياق
+  // Long text: Gemini has the largest context
   long: ['gemini', 'nvidia', 'groq', 'cloudflare', 'openrouter', 'openai', 'githubModels'],
-  // محادثة عادية: الأخف والأسرع
+  // Ordinary chat: the lightest and fastest
   chat: ['gemini', 'nvidia', 'groq', 'cloudflare', 'openrouter', 'openai', 'githubModels'],
 };
 
-// حدود السياق التقريبية لكل مزوّد (بالتوكن). الأرقام دي مش دقيقة ومش لازم
-// تكون: الهدف إننا مانبعتش طلب كبير لمزوّد صغير وناخد 413 ونضيّع محاولة كاملة
-// ونكتب فشل في اللوج كل مرة.
+// Approximate context limits per provider (in tokens). These numbers are not exact and do not have to be:
+// the goal is not to send a large request to a small provider, take a 413 and waste a whole attempt
+// and write a failure to the log every time.
 const CONTEXT_LIMITS = {
   gemini: 200000,
   nvidia: 100000,
@@ -54,8 +54,8 @@ export function contextLimitFor(name) {
   return CONTEXT_LIMITS[name] || DEFAULT_LIMIT;
 }
 
-// تقدير حجم الطلب بالتوكن من غير tokenizer: العربي والإنجليزي والكود فيهم
-// متوسط أقل من ٤ حروف للتوكن، فبنقسم على ٣ عشان التقدير يبقى متحفظ.
+// Estimate request size in tokens without a tokenizer: Arabic, English and code average
+// under 4 characters per token, so we divide by 3 to keep the estimate conservative.
 export function estimateTokens({ system = '', messages = [], tools = [] } = {}) {
   let chars = String(system || '').length;
   for (const message of messages) {
@@ -67,7 +67,7 @@ export function estimateTokens({ system = '', messages = [], tools = [] } = {}) 
 }
 
 const CODE_HINTS =
-  /(كود|برمج|باج|بَجّ|خطأ|ايرور|إيرور|error|bug|debug|function|دالة|سكربت|script|python|javascript|typescript|node|sql|regex|compile|stack ?trace)/i;
+  /(code|coding|bug|error|debug|function|script|python|javascript|typescript|node|sql|regex|compile|stack ?trace)/i;
 
 export function classify({ text = '', media = null }) {
   if (media?.parts?.length) return 'vision';
@@ -87,13 +87,13 @@ export function activeProviders() {
 
 export function provider() {
   const chain = chainFor('chat');
-  if (!chain.length) throw new Error('مفيش مزوّد موديل متظبط.');
+  if (!chain.length) throw new Error('No model provider is configured.');
   return clients[chain[0]];
 }
 
-// السقوط للتالي بيحصل على الأعطال المؤقتة (429، 5xx، الشبكة) وعلى 413 كمان:
-// مزوّد رفض الطلب لحجمه، ومزوّد تاني بنافذة أكبر يقدر يرد عليه.
-// خطأ 400 معناه الطلب نفسه غلط، فمفيش فايدة من إعادة إرساله لمزوّد تاني.
+// Falling through to the next happens on temporary failures (429, 5xx, network) and on 413 too:
+// a provider refused the request for its size, and another provider with a larger window can answer it.
+// A 400 means the request itself is wrong, so resending it to another provider is pointless.
 export function isRetryable(err) {
   const message = String(err?.message || '');
   const status = Number((message.match(/\b(\d{3})\b/) || [])[1]);
@@ -101,8 +101,8 @@ export function isRetryable(err) {
   return status === 408 || status === 413 || status === 429 || status >= 500;
 }
 
-// هل الفشل ده معناه إن المزوّد نفسه واقع (فنشيله من الدورة شوية)؟
-// 413 مش عيب المزوّد، فمش بنحطه في قايمة الواقعين.
+// Does this failure mean the provider itself is down (so we drop it from the rotation for a while)?
+// A 413 is not the provider being down, so we do not add it to the down list.
 export function marksProviderDown(err) {
   const message = String(err?.message || '');
   const status = Number((message.match(/\b(\d{3})\b/) || [])[1]);
@@ -110,7 +110,7 @@ export function marksProviderDown(err) {
   return status === 408 || status === 429 || status >= 500;
 }
 
-// وقت المحاولة الواحدة. المزوّد البطيء مايعطّلش الرد: بنقفل عليه ونروح للي بعده.
+// Per-attempt timeout. A slow provider must not hold up the reply: we cut it off and move to the next.
 function attemptTimeout(taskClass) {
   if (taskClass === 'vision') return Math.round(config.llmHealth.attemptTimeoutMs * 2);
   if (taskClass === 'long') return Math.round(config.llmHealth.attemptTimeoutMs * 1.6);
@@ -127,7 +127,7 @@ function withTimeout(promise, ms, name) {
   });
 }
 
-// سجل التبديل: بيتكتب في الداتابيز عشان يظهر في /web/admin، ومش بيعطّل الرد.
+// Switch log: written to the database so it shows in /web/admin, and it never blocks the reply.
 function recordEvent(provider, kind, error) {
   query('INSERT INTO provider_events (provider, kind, error) VALUES ($1, $2, $3)', [
     provider,
@@ -137,22 +137,22 @@ function recordEvent(provider, kind, error) {
 }
 
 const ALL_DOWN_REPLY =
-  'معلش، كل مزوّدين الموديل مشغولين دلوقتي (حصص أو أعطال مؤقتة). جرب تاني بعد شوية، ولو عندك حاجة مستعجلة قولها في سطر وأنا أحاول تاني.';
+  'Sorry, every model provider is busy right now (quotas or temporary outages). Try again in a little while, and if something is urgent say it in one line and I will try again.';
 
 export async function complete({ system, messages, tools = [], media = null }) {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user');
   const taskClass = classify({ text: lastUser?.content || '', media });
   const full = chainFor(taskClass);
-  if (!full.length) throw new Error('مفيش مزوّد موديل متظبط (مفيش مفتاح).');
+  if (!full.length) throw new Error('No model provider is configured (no key).');
 
-  // اللي واقع بيتشال من الدورة، وبيرجع لوحده بعد المدة.
+  // A provider that is down is dropped from the rotation and comes back by itself after the interval.
   const { chain: usable, down, allDown } = usableChain(full);
   if (down.length) {
     logger.info('model providers skipped', { source: 'llm.router', task_class: taskClass, skipped: down });
   }
 
-  // ترشيح بالحجم قبل الإرسال: مزوّد نافذته أصغر من الطلب بيتشال من الطريق
-  // بدل ما نبعت ونستنى 413 ونضيّع محاولة ونكتب فشل كل مرة.
+  // Size filtering before sending: a provider whose window is smaller than the request is removed from the route
+  // instead of sending, waiting for a 413, wasting an attempt and logging a failure every time.
   const estimate = estimateTokens({ system, messages, tools });
   let chain = usable.filter((name) => estimate <= contextLimitFor(name));
   const tooSmall = usable.filter((name) => estimate > contextLimitFor(name));
@@ -166,7 +166,7 @@ export async function complete({ system, messages, tools = [], media = null }) {
     });
   }
   if (!chain.length) {
-    // كل المزوّدين المتاحين نافذتهم أصغر من الطلب: بنجرب الأوسع بدل ما نرد بفشل.
+    // Every available provider has a smaller window than the request: we try the widest instead of failing.
     const widest = usable
       .slice()
       .sort((a, b) => contextLimitFor(b) - contextLimitFor(a))[0];
@@ -194,7 +194,7 @@ export async function complete({ system, messages, tools = [], media = null }) {
       );
       markOk(name);
       if (lastError) {
-        // اتنقلنا من مزوّد لمزوّد تاني: بنسجله عشان يبان في لوحة الإدارة.
+        // We moved from one provider to another: we log it so it shows in the admin panel.
         recordEvent(name, 'switch', `${lastError.provider || '?'} -> ${name}`);
         logger.warn('model provider switched', { source: 'llm.router', to: name, task_class: taskClass });
       }
@@ -212,22 +212,22 @@ export async function complete({ system, messages, tools = [], media = null }) {
         will_retry_elsewhere: retryable,
         error: String(err).slice(0, 200),
       });
-      // 400 معناه الطلب نفسه غلط، فمفيش فايدة من مزوّد تاني.
+      // A 400 means the request itself is wrong, so another provider will not help.
       if (!retryable) throw err;
     }
   }
 
-  // كل المزوّدين وقعوا: رد واضح بدل ما الطلب يعلّق أو المستخدم يشوف خطأ.
+  // Every provider failed: a clear reply instead of a hanging request or a raw error for the user.
   recordEvent('all', 'down', `tried ${tried} providers`);
   logger.error('all model providers failed', lastError, { source: 'llm.router', task_class: taskClass, all_down: Boolean(allDown) });
   return { text: ALL_DOWN_REPLY, toolCalls: [], provider: 'fallback', taskClass, fallback: true };
 }
 
-// تفريغ الصوت: Gemini الأساسي لأنه بيفهم العامية المصرية أحسن،
-// وGroq Whisper احتياطي لو جيميناي رجّع 429 أو فشل.
+// Audio transcription: Gemini is primary because it handles Arabic dialects better,
+// and Groq Whisper is the fallback if Gemini returns 429 or fails.
 export async function transcribe(args) {
   const chain = ['gemini', 'groq'].filter((name) => clients[name]?.ready?.());
-  if (!chain.length) throw new Error('تحويل الصوت محتاج مفتاح Gemini أو Groq.');
+  if (!chain.length) throw new Error('Audio transcription needs a Gemini or Groq key.');
   let lastError = null;
   for (const name of chain) {
     try {
@@ -239,5 +239,5 @@ export async function transcribe(args) {
       logger.warn('transcribe provider failed', { provider: name, error: String(err).slice(0, 200) });
     }
   }
-  throw lastError || new Error('مفيش مزوّد قدر يفرّغ الصوت.');
+  throw lastError || new Error('No provider could transcribe the audio.');
 }

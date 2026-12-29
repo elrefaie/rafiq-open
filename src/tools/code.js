@@ -1,10 +1,10 @@
-// تنفيذ كود في بيئة معزولة برّه رفيق.
-// بنستخدم Judge0 (النسخة المجتمعية المجانية، من غير مفتاح): الكود بيتشغّل
-// عندهم في sandbox، ومش بيلمس أي حاجة عندنا. رفيق نفسه ما بينفّذش كود أبداً،
-// لأن جواه توكن البوت وباسورد الداتابيز.
+// Running code in a sandbox outside Rafiq.
+// Judge0 is used (the free community edition, no key): the code runs in their sandbox and never
+// touches anything of ours. Rafiq itself never executes code, because the bot token and the
+// database password live inside it.
 import { config } from '../config.js';
 
-// أرقام اللغات من Judge0 CE. لو غيّرنا المزوّد، الجدول ده هو اللي يتغير.
+// The language ids come from Judge0 CE. If the provider changes, this table is what changes.
 const LANGUAGES = {
   python: { id: 71, label: 'Python 3.8' },
   python3: { id: 71, label: 'Python 3.8' },
@@ -29,7 +29,7 @@ const MAX_OUT = 4000;
 function clip(text, limit = MAX_OUT) {
   const value = String(text ?? '');
   if (value.length <= limit) return value;
-  return `${value.slice(0, limit)}\n…[اتقص، الباقي ${value.length - limit} حرف]`;
+  return `${value.slice(0, limit)}\n...[truncated, ${value.length - limit} characters left]`;
 }
 
 export function supportedLanguages() {
@@ -42,13 +42,13 @@ export async function codeTool(args = {}) {
   if (!language) {
     return {
       ok: false,
-      error: `اللغة "${args.language}" مش مدعومة. المتاح: ${supportedLanguages().join('، ')}`,
+      error: `The language "${args.language}" is not supported. Available: ${supportedLanguages().join(', ')}`,
     };
   }
 
   const code = String(args.code || '');
-  if (!code.trim()) return { ok: false, error: 'محتاج كود (code).' };
-  if (code.length > MAX_CODE) return { ok: false, error: `الكود أطول من ${MAX_CODE} حرف.` };
+  if (!code.trim()) return { ok: false, error: 'Code is needed (code).' };
+  if (code.length > MAX_CODE) return { ok: false, error: `The code is longer than ${MAX_CODE} characters.` };
 
   const url = `${config.codeApiUrl}/submissions?base64_encoded=false&wait=true`;
   const res = await fetch(url, {
@@ -63,17 +63,17 @@ export async function codeTool(args = {}) {
   });
 
   if (res.status === 429) {
-    return { ok: false, error: 'خدمة التشغيل مشغولة دلوقتي (حد الطلبات). جرب بعد دقيقة.' };
+    return { ok: false, error: 'The runner is busy right now (request limit). Try again in a minute.' };
   }
   const raw = await res.text();
   let data = {};
   try {
     data = raw ? JSON.parse(raw) : {};
   } catch {
-    return { ok: false, error: `رد غير مفهوم من خدمة التشغيل: ${raw.slice(0, 200)}` };
+    return { ok: false, error: `Unreadable response from the runner: ${raw.slice(0, 200)}` };
   }
   if (!res.ok) {
-    return { ok: false, error: `خدمة التشغيل رفضت (${res.status}): ${data.error || raw.slice(0, 200)}` };
+    return { ok: false, error: `The runner refused (${res.status}): ${data.error || raw.slice(0, 200)}` };
   }
 
   const status = data.status?.description || 'unknown';

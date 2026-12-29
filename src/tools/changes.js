@@ -1,14 +1,14 @@
-// سجل التغييرات الحقيقي: آخر التحسينات اللي الحلقة عملتها فعلًا (فرع، PR، دمج،
-// نشر). الأداة دي بتخلي رفيق يجاوب «طورت نفسك في إيه؟» من السجل مش من الخيال.
+// The real change log: the latest improvements the loop actually made (branch, PR, merge, deploy).
+// This tool lets Rafiq answer "what have you improved?" from the record, not from imagination.
 import { query } from '../db.js';
 import { formatLocalFull } from '../time.js';
 import { config } from '../config.js';
 
 const DONE = ['verified', 'deployed', 'merged_waiting'];
 const LABELS = {
-  verified: 'اتنشر واتأكد',
-  deployed: 'اتنشر',
-  merged_waiting: 'اتدمج وبينتظر النشر',
+  verified: 'deployed and checked',
+  deployed: 'deployed',
+  merged_waiting: 'merged, waiting to deploy',
 };
 
 export async function changesTool(args = {}, user = null) {
@@ -23,7 +23,7 @@ export async function changesTool(args = {}, user = null) {
   );
   const total = await query('SELECT count(*)::int AS n FROM self_edits WHERE status = ANY($1)', [DONE]);
   if (!rows.length) {
-    return { ok: true, count: 0, total: total.rows[0]?.n || 0, changes: [], text: 'لسه مفيش تحسينات مكتملة في السجل.' };
+    return { ok: true, count: 0, total: total.rows[0]?.n || 0, changes: [], text: 'There are no completed improvements in the log yet.' };
   }
   const changes = rows.map((row) => ({
     summary: row.summary || '',
@@ -33,7 +33,7 @@ export async function changesTool(args = {}, user = null) {
     url: row.pr_url || null,
   }));
   const text = changes
-    .map((item) => `- ${item.when}: ${item.summary} (${item.status}${item.pr ? `، PR ${item.pr}` : ''})`)
+    .map((item) => `- ${item.when}: ${item.summary} (${item.status}${item.pr ? `, PR ${item.pr}` : ''})`)
     .join('\n');
   return { ok: true, count: changes.length, total: total.rows[0]?.n || changes.length, changes, text };
 }

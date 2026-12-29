@@ -1,11 +1,11 @@
-// مراقبة مشاريع مستقل: بنقرا RSS بتاعهم كل شوية، بنفلتر على كلمات تخص شغل
-// المالك (APEX، Oracle، ERP، ZATCA، Next.js، React)، وبنبعت الجديد بس.
-// الجديد بيتحدد بجدول job_posts: أي لينك اتشاف قبل كده مش هيتكرر.
+// Freelance project monitoring: the feed is read periodically, filtered on words that match the
+// owner's work (APEX, Oracle, ERP, ZATCA, Next.js, React), and only new items are sent.
+// What is new is decided by the job_posts table: any link seen before is not repeated.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
 
-// كلمات الفلتر: عربي وإنجليزي، وكل واحدة بتتقارن على العنوان + الوصف بحروف صغيرة.
+// Filter words, each compared against the title + description in lowercase.
 export const DEFAULT_KEYWORDS = [
   'apex',
   'oracle',
@@ -13,12 +13,9 @@ export const DEFAULT_KEYWORDS = [
   'plsql',
   'erp',
   'zatca',
-  'فاتورة إلكترونية',
-  'فاتوره الكترونيه',
   'next.js',
   'nextjs',
   'react',
-  'رياكت',
 ];
 
 function decodeEntities(value) {
@@ -39,7 +36,7 @@ function pick(block, tag) {
   return match ? decodeEntities(match[1]) : '';
 }
 
-// قارئ RSS بسيط بالـregex: مفيش مكتبات في المشروع، والخلاصة شكلها ثابت.
+// A simple regex RSS reader: the project has no libraries, and the feed shape is stable.
 export function parseRss(xml) {
   const items = [];
   const blocks = String(xml || '').match(/<item[\s\S]*?<\/item>/gi) || [];
@@ -65,17 +62,17 @@ export function matchesKeywords(item, keywords = DEFAULT_KEYWORDS) {
 export async function fetchFeed(url = config.jobs.rssUrl) {
   const res = await fetch(url, {
     headers: {
-      // مستقل بيرفض الطلبات من غير User-Agent واضح، فده ثابت ومكتوب فيه اسم البوت.
+      // The feed rejects requests without a clear User-Agent, so this one is fixed and names the bot.
       'user-agent': 'RafiqBot/1.0 (+https://example.com)',
       accept: 'application/rss+xml, application/xml;q=0.9, */*;q=0.8',
     },
     signal: AbortSignal.timeout(30_000),
   });
-  if (!res.ok) throw new Error(`مستقل RSS ${res.status}`);
+  if (!res.ok) throw new Error(`Freelance feed ${res.status}`);
   return parseRss(await res.text());
 }
 
-// بيرجّع المشاريع الجديدة بس (اللي لينكها مش موجود في job_posts).
+// Returns only the new projects (whose link is not in job_posts).
 export async function saveNewJobs(items) {
   const fresh = [];
   for (const item of items) {
@@ -92,7 +89,7 @@ export async function saveNewJobs(items) {
 }
 
 export function formatJob(job) {
-  const lines = [`🔔 مشروع جديد على مستقل`, job.title, job.link];
+  const lines = [`🔔 New freelance project`, job.title, job.link];
   if (job.summary) lines.push(job.summary.slice(0, 200));
   return lines.join('\n');
 }
@@ -107,8 +104,8 @@ export async function checkJobs({ url = config.jobs.rssUrl, keywords = config.jo
   return { scanned: items.length, matching: matching.length, fresh };
 }
 
-// اللي اتلقط وماتبعتش لسه: بيتاخد من الداتا نفسها، عشان المشروع اللي نزل
-// والخدمة نايمة (أو الوقت مش مناسب) ما يضيعش.
+// What was picked up and not sent yet: taken from the data itself, so a project that arrived
+// while the service was down (or at a bad time) is not lost.
 export async function unsentJobs({ withinHours = 24, limit = 3 } = {}) {
   const { rows } = await query(
     `SELECT id, link, title, summary FROM job_posts
@@ -127,7 +124,7 @@ export async function markJobsSent(ids) {
   return rowCount;
 }
 
-// مشروع فات عليه أكتر من يوم مش هيفيد حد، فبيتقفل بدل ما يفضل معلّق للأبد.
+// A project more than a day old helps nobody, so it is closed instead of staying pending forever.
 export async function expireOldJobs({ withinHours = 24 } = {}) {
   const { rowCount } = await query(
     "UPDATE job_posts SET sent_at = now() WHERE sent_at IS NULL AND found_at <= now() - ($1::int * interval '1 hour')",

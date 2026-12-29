@@ -5,7 +5,7 @@ import { setWebhook } from '../telegram.js';
 import { usageReport } from '../usage.js';
 
 async function errors(req, res, url) {
-  if (!config.adminToken) return sendJson(res, 503, { ok: false, error: 'RF_ADMIN_TOKEN مش متظبط' });
+  if (!config.adminToken) return sendJson(res, 503, { ok: false, error: 'RF_ADMIN_TOKEN is not set' });
   if ((req.headers.authorization || '') !== `Bearer ${config.adminToken}`) {
     return sendJson(res, 401, { ok: false });
   }
@@ -13,9 +13,9 @@ async function errors(req, res, url) {
   return sendJson(res, 200, { ok: true, errors: list });
 }
 
-// بيتنادي بعد ما تعمل الدومين، لو الويبهوك ماتسجلش مع أول تشغيل
+// Called after the domain is set up, in case the webhook did not register on the first start
 async function registerWebhook(req, res) {
-  if (!config.adminToken) return sendJson(res, 503, { ok: false, error: 'RF_ADMIN_TOKEN مش متظبط' });
+  if (!config.adminToken) return sendJson(res, 503, { ok: false, error: 'RF_ADMIN_TOKEN is not set' });
   if ((req.headers.authorization || '') !== `Bearer ${config.adminToken}`) {
     return sendJson(res, 401, { ok: false });
   }
@@ -27,9 +27,9 @@ async function registerWebhook(req, res) {
   }
 }
 
-// المالك بس: استخدام كل مستخدم النهاردة + أخطاء آخر ٢٤ ساعة.
+// The owner only: every user's usage today plus the errors of the last 24 hours.
 async function usage(req, res, url) {
-  if (!config.adminToken) return sendJson(res, 503, { ok: false, error: 'RF_ADMIN_TOKEN مش متظبط' });
+  if (!config.adminToken) return sendJson(res, 503, { ok: false, error: 'RF_ADMIN_TOKEN is not set' });
   if ((req.headers.authorization || '') !== `Bearer ${config.adminToken}`) {
     return sendJson(res, 401, { ok: false });
   }

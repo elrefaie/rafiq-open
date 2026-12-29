@@ -1,5 +1,5 @@
-// تخزين الوسائط: الصور والفويس اللي بتوصل من تليجرام بتتحفظ هنا عشان تتعرض
-// في الشات على الويب. مربوطة بالمستخدم، والقراءة بتتحقق من صاحبها.
+// Media storage: images and voice notes arriving from Telegram are stored here so they can be shown
+// in the chat on the web. They are tied to the user, and reading checks the owner.
 import { query } from './db.js';
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -22,7 +22,7 @@ export async function getMedia(userId, id) {
   return rows[0] || null;
 }
 
-// العلامة اللي بتتخزن في نص الرسالة: الشات بيعرف منها إن فيه وسيط يعرضه.
+// The marker stored in the message text: the chat knows from it that there is media to show.
 export function mediaMarker(id, kind) {
   return id ? `[[media:${id}:${kind || 'file'}]]` : '';
 }
@@ -37,8 +37,8 @@ export function parseMediaMarker(content) {
   };
 }
 
-// آخر وسيط من نوع معيّن للمستخدم — بنستخدمه لما رسالة جديدة تشاور على صورة
-// قديمة (زي «عدّل صورتي») عشان الموديل يبقى شايفها فعلًا مش متخيلها.
+// The user's last media of a given kind - used when a new message points at an older image
+// (like "edit my photo") so the model actually sees it instead of imagining it.
 export async function recentMedia(userId, { kind = 'photo', minutes = 120 } = {}) {
   const { rows } = await query(
     `SELECT id, kind, mime, bytes FROM media

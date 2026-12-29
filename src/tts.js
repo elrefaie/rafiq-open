@@ -1,8 +1,8 @@
-// صوت رفيق: Gemini TTS بيرجّع PCM خام جوّه inlineData، وتليجرام عايز OGG/Opus
-// عشان يظهر كفويس نوت. بنقرا معدل العينة وعدد القنوات من mimeType اللي راجع
-// فعلًا (مش بنفترض 24k/mono)، وبنحوّل بـffmpeg-static اللي جاي مع الحزمة فمفيش
-// تثبيت على السيرفر. لو التحويل فشل بنلف الـPCM في WAV ونبعته sendAudio
-// بدل ما الصوت كله يضيع.
+// Rafiq's voice: Gemini TTS returns raw PCM inside inlineData, and Telegram wants OGG/Opus
+// for it to show up as a voice note. The sample rate and channel count are read from the
+// mimeType that actually came back (24k/mono is not assumed), and the conversion uses the
+// ffmpeg-static that ships with the package, so nothing is installed on the server. If the
+// conversion fails the PCM is wrapped in WAV and sent with sendAudio instead of losing the audio.
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { logger } from './logger.js';
 
 const run = promisify(execFile);
 
-// الرد بيبقى بالشكل: audio/L16;codec=pcm;rate=24000 (وأحيانًا channels=1)
+// The response looks like: audio/L16;codec=pcm;rate=24000 (sometimes channels=1)
 export function parseAudioMime(mimeType) {
   const value = String(mimeType || '');
   const rateMatch = /rate=(\d+)/i.exec(value);
@@ -26,7 +26,7 @@ export function parseAudioMime(mimeType) {
   };
 }
 
-// WAV بسيط: هيدر 44 بايت + البايتات. ده المسار الاحتياطي لو ffmpeg فشل.
+// Simple WAV: a 44-byte header plus the bytes. This is the fallback if ffmpeg fails.
 export function pcmToWav(pcm, { rate = 24000, channels = 1 } = {}) {
   const header = Buffer.alloc(44);
   const byteRate = rate * channels * 2;
@@ -46,8 +46,8 @@ export function pcmToWav(pcm, { rate = 24000, channels = 1 } = {}) {
   return Buffer.concat([header, pcm]);
 }
 
-// اسم موديل TTS: لو مش متحدد في الإعدادات بنجيبه من قائمة موديلات Gemini نفسها،
-// عشان ما نثبتش اسم ممكن يتغير من عند جوجل.
+// The TTS model name: if the settings do not pin one it is taken from Gemini's own model list,
+// so a name Google may change is not hardcoded.
 let cachedModel = null;
 
 export async function resolveTtsModel() {
@@ -64,8 +64,8 @@ export async function resolveTtsModel() {
   const names = list
     .map((m) => String(m.name || '').replace(/^models\//, ''))
     .filter((name) => /tts/i.test(name));
-  if (!names.length) throw new Error('مفيش موديل TTS في حساب Gemini');
-  // flash أرخص وأسرع من pro، ونفس الجودة لنص قصير زي ملخص أخبار.
+  if (!names.length) throw new Error('No TTS model on this Gemini account');
+  // flash is cheaper and faster than pro, with the same quality for short text like a news summary.
   cachedModel = names.find((name) => /flash/i.test(name)) || names[0];
   logger.info('tts model resolved', { source: 'tts', model: cachedModel });
   return cachedModel;
@@ -73,7 +73,7 @@ export async function resolveTtsModel() {
 
 export async function synthesizePcm(text) {
   const { apiKey, baseUrl } = config.llm.gemini;
-  if (!apiKey) throw new Error('مفيش مفتاح Gemini للصوت');
+  if (!apiKey) throw new Error('No Gemini key for speech');
   const model = await resolveTtsModel();
   const body = {
     contents: [{ role: 'user', parts: [{ text: String(text).slice(0, 4000) }] }],
@@ -95,12 +95,12 @@ export async function synthesizePcm(text) {
   const data = JSON.parse(raw);
   const parts = data?.candidates?.[0]?.content?.parts || [];
   const inline = parts.map((part) => part.inlineData).find((part) => part?.data);
-  if (!inline) throw new Error('Gemini TTS مارجّعش صوت');
+  if (!inline) throw new Error('Gemini TTS returned no audio');
   const pcm = Buffer.from(inline.data, 'base64');
   const parsed = parseAudioMime(inline.mimeType);
   const rate = parsed.rate || 24000;
   if (!parsed.rate) {
-    logger.warn('tts mimeType من غير rate، استخدمت 24000', {
+    logger.warn('tts mimeType without a rate, used 24000', {
       source: 'tts',
       mimeType: parsed.mimeType,
     });
@@ -133,16 +133,16 @@ export async function pcmToOggOpus(pcm, { rate = 24000, channels = 1 } = {}) {
   }
 }
 
-// فحص ذاتي للصوت وقت التشغيل: هل ffmpeg-static موجود في الصورة وبينفذ، وهل
-// موديل TTS بيتلاقى فعلًا. النتيجة بتتخزن في settings عشان تظهر للمالك في
-// /web/admin، فمش محتاجين ندخل على السيرفر.
+// Runtime self-check for speech: is ffmpeg-static present in the image and executable, and
+// does the TTS model actually resolve. The result is stored in settings so it shows for the owner
+// in /web/admin, so there is no need to log into the server.
 export async function ttsSelfTest() {
   const result = { ffmpeg: false, ffmpegPath: String(ffmpegPath || ''), model: null, error: null, at: new Date().toISOString() };
   try {
-    if (!ffmpegPath) throw new Error('ffmpeg-static مش موجود');
+    if (!ffmpegPath) throw new Error('ffmpeg-static is missing');
     const { stdout } = await run(ffmpegPath, ['-version'], { timeout: 20_000 });
     result.ffmpeg = /ffmpeg version/i.test(String(stdout || ''));
-    if (!result.ffmpeg) throw new Error('ffmpeg مش بينفذ');
+    if (!result.ffmpeg) throw new Error('ffmpeg does not execute');
   } catch (err) {
     result.error = `ffmpeg: ${String(err.message || err).slice(0, 160)}`;
     return result;
@@ -155,13 +155,13 @@ export async function ttsSelfTest() {
   return result;
 }
 
-// اختبار صوت كامل: بيولّد فعليًا نص قصير ويحوّله، عشان المالك يتأكد إن الصوت
-// شغال على السيرفر مش بس إن الملفات موجودة.
+// A full speech test: it really generates a short text and converts it, so the owner can confirm
+// speech works on the server, not just that the files exist.
 export async function ttsFullTest() {
   const base = await ttsSelfTest();
   if (!base.ffmpeg || !base.model) return { ...base, synthesis: false };
   try {
-    const speech = await synthesizePcm('اختبار الصوت في رفيق.');
+    const speech = await synthesizePcm('Rafiq voice test.');
     const ogg = await pcmToOggOpus(speech.pcm, speech);
     return {
       ...base,
@@ -182,8 +182,8 @@ function speechSeconds({ pcm, rate, channels }) {
   return Number((pcm.length / ((rate || 24000) * bytesPerSample)).toFixed(1));
 }
 
-// النتيجة: { kind: 'voice', buffer } للفويس نوت، أو { kind: 'audio', buffer }
-// لو التحويل لـOpus فشل. الرمي بيحصل بس لو مفيش صوت خالص.
+// Result: { kind: 'voice', buffer } for a voice note, or { kind: 'audio', buffer }
+// if the Opus conversion failed. It throws only when there is no audio at all.
 export async function buildVoiceNote(text) {
   const speech = await synthesizePcm(text);
   try {

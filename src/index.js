@@ -20,7 +20,7 @@ async function main() {
   }
 
   await migrate();
-  // فحص صوت وقت التشغيل: بيتخزن في settings ويظهر للمالك في /web/admin.
+  // Runtime speech self-check: stored in settings and shown to the owner in /web/admin.
   import('./tts.js')
     .then(({ ttsSelfTest }) => ttsSelfTest())
     .then((result) =>
@@ -31,7 +31,7 @@ async function main() {
     )
     .catch((err) => logger.warn('tts self test failed to run', err, { source: 'index' }));
 
-  // اسم مستخدم ثابت للمالك في صفحة الدخول، عشان يقدر يدخل بأكتر من شكل.
+  // A fixed username for the owner on the login page, so they can sign in more than one way.
   if (config.ownerUsername) {
     await query(
       "UPDATE users SET web_username = $1 WHERE role = 'owner' AND (web_username IS NULL OR web_username = '')",
@@ -41,13 +41,13 @@ async function main() {
   await ensureOwnerFromConfig();
   await exportAllNotes();
 
-  // الاجتماعات: كمّل أي تفريغ كان شغال قبل إعادة التشغيل.
+  // Meetings: finish any transcription that was running before the restart.
   import('./meetings.js')
     .then(({ resumeOnBoot }) => resumeOnBoot())
     .catch((err) => logger.warn('meetings resume failed', err, { source: 'index' }));
 
-  // تسجيل الويبهوك بيتكرر مع كل تشغيل. لو الشبكة كانت لسه بتقوم، بنجرب تاني
-  // بدل ما البوت يفضل صامت من غير ما حد ياخد باله.
+  // The webhook registration repeats on every start. If the network was still coming up, it is
+  // retried instead of the bot staying silent without anyone noticing.
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       await setWebhook();
@@ -70,7 +70,7 @@ async function main() {
   });
 
   startScheduler();
-  // التطوير الذاتي اليومي: مراجعة أخطاء اليوم وكتابة الدروس (مرة واحدة بعد ٠٠:٣٠).
+  // Daily self-review: go over the day's errors and write lessons (once, after 00:30).
   startLessons();
 
   const shutdown = async (signal) => {

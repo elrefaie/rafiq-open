@@ -1,4 +1,4 @@
-// أداة الفيديو: بترندر الفيديو وبتبعته في الشات نفسه، مش بس لينك.
+// The video tool: it renders the video and sends it in the chat itself, not just a link.
 import { logger } from '../logger.js';
 import { callTelegram } from '../telegram-api.js';
 import { makeVideo, videoStatus } from '../video/index.js';
@@ -8,13 +8,13 @@ export async function videoTool(args = {}, ctx = {}) {
 
   if (action === 'status') {
     const result = await videoStatus({ provider: args.provider, id: args.id });
-    if (!result.url) return { ok: true, ...result, note: 'لسه مش جاهز.' };
+    if (!result.url) return { ok: true, ...result, note: 'Not ready yet.' };
     await sendVideo(ctx, result.url);
     return { ok: true, ...result, sent: true };
   }
 
   const prompt = String(args.prompt || '').trim();
-  if (!prompt) return { ok: false, error: 'محتاج وصف للفيديو (prompt).' };
+  if (!prompt) return { ok: false, error: 'A video description is needed (prompt).' };
 
   const result = await makeVideo({
     provider: args.provider,
@@ -27,15 +27,15 @@ export async function videoTool(args = {}, ctx = {}) {
   return { ok: true, ...result, sent };
 }
 
-// تليجرام بيحمّل الفيديو من اللينك بنفسه. لو الملف أكبر من ٢٠ ميجا بيرفض،
-// فبنسيب اللينك في الرد بدل ما الفيديو يضيع.
+// Telegram downloads the video from the link itself. If the file is over 20 MB it refuses, so the
+// link is left in the reply instead of losing the video.
 async function sendVideo(ctx, url) {
   if (!ctx.chat_id) return false;
   try {
     await callTelegram('sendVideo', {
       chat_id: ctx.chat_id,
       video: url,
-      caption: '🎬 فيديو من رفيق',
+      caption: '🎬 A video from Rafiq',
       supports_streaming: true,
     });
     return true;

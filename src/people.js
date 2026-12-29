@@ -1,35 +1,20 @@
-// معرفة الأشخاص: «مين فلان؟» و«إيه حكايته؟» و«إزاي أكلمه؟».
-// البيانات دي خاصة بصاحب الحساب، والأداة اللي بتقراها للمالك بس.
+// People knowledge: who someone is, what their story is, and how to reach them.
+// This data belongs to the account owner, and the tool that reads it is for the owner only.
 import { query } from './db.js';
 import { logger } from './logger.js';
 
 const MAX_MATCHES = 6;
 
-// الأسماء في الكونتاكتس مكتوبة لاتيني، والمالك بيسأل عربي. الخريطة دي بتوصل
-// الاسم العربي باللاتيني (أول اسم) عشان «محمود فودة» يلاقي «Mahmoud Fouda».
+// Contacts are saved in Latin script while the owner may ask in another script. This map connects
+// the two spellings of the same name so a search finds the contact.
 const AR_TO_LATIN = {
-  'احمد': 'ahmed', 'محمد': 'mohamed', 'محمود': 'mahmoud', 'مصطفي': 'mostafa', 'مصطفى': 'mostafa',
-  'عمر': 'omar', 'علي': 'ali', 'حسن': 'hassan', 'حسين': 'hussen', 'ابراهيم': 'ibrahem',
-  'كريم': 'karim', 'شريف': 'sherif', 'هشام': 'hesham', 'خالد': 'khaled', 'سيف': 'seif',
-  'وليد': 'waleed', 'ماجد': 'maged', 'حازم': 'hazem', 'كمال': 'kamal', 'صلاح': 'salah',
-  'عادل': 'adel', 'اسامه': 'osama', 'اسامه': 'osama', 'ابو': 'abo', 'عبده': 'abdo',
-  'عبدالرحمن': 'abdelrahman', 'عبد الرحمن': 'abdelrahman', 'عبدالكريم': 'abdelkareim',
-  'عبد الكريم': 'abdelkareim', 'باسم': 'bassem', 'باسل': 'basel', 'حسام': 'hossam',
-  'علاء': 'alaa', 'ادهم': 'adham', 'منه': 'menna', 'منة': 'menna', 'نادين': 'nadia',
-  'نادية': 'nadia', 'ندي': 'nada', 'ندى': 'nada', 'رحمة': 'rahma', 'سلمي': 'salma',
-  'سلمى': 'salma', 'شيماء': 'shaimaa', 'هدير': 'hadeer', 'اسراء': 'esraa', 'إسراء': 'esraa',
-  'فاطمة': 'fatma', 'فاطمه': 'fatma', 'ايه': 'aya', 'آية': 'aya', 'اية': 'aya',
-  'ملك': 'malek', 'مؤمن': 'moumen', 'مومن': 'moumen', 'مغاوري': 'maghawry',
-  'فودة': 'fouda', 'فوده': 'fouda', 'داود': 'dawoud', 'داوود': 'dawoud',
-  'المصري': 'elmasry', 'مصري': 'masry', 'حسن': 'hassan', 'نيشه': 'nishe', 'نيشة': 'nishe',
+  // Add your own name pairs here when contacts are saved in another script,
+  // for example: 'name in one script': 'name in the other'.
 };
 
 function norm(value) {
   return String(value || '')
     .toLowerCase()
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
     .replace(/[^\p{L}\p{N}+ ]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -39,7 +24,7 @@ function digits(value) {
   return String(value || '').replace(/\D/g, '');
 }
 
-// كلمات البحث باللاتيني: العربي بيتحوّل من الخريطة، واللاتيني بيتصفّى.
+// Search words: the mapped spelling is added, and the rest is cleaned up.
 function queryWords(term) {
   const words = norm(term).split(' ').filter(Boolean);
   const out = [];
@@ -63,15 +48,15 @@ function matchesName(nameNorm, words) {
       else if (word.length >= 4 && token.includes(word)) best = Math.max(best, 45);
     }
   }
-  // كل كلمات السؤال لازم تتلاقي عشان نعتبره مطابقة كاملة
+  // Every word of the query must match for it to count as a full match
   const hits = words.filter((word) => word.length >= 3 && nameNorm.includes(word)).length;
   const needed = words.filter((word) => word.length >= 3).length;
   if (needed && hits >= needed) best = Math.max(best, 85);
   return best;
 }
 
-// بيدور بالاسم (عربي أو لاتيني، كامل أو جزء) أو بالرقم، وبيرجّع كل الاحتمالات
-// عشان الموديل يسأل «أنهي فلان؟» بدل ما يختار لوحده.
+// Searches by name (full or partial) or by number, and returns every possibility
+// so the model asks which one instead of choosing on its own.
 export async function findPeople(userId, term) {
   const words = queryWords(term);
   const phone = digits(term);
@@ -106,13 +91,13 @@ export async function whoIs(userId, term) {
       ok: true,
       found: false,
       total_known: rows[0]?.c || 0,
-      message: 'مفيش حد بالاسم ده في معرفتي. لو المالك عرّفني عليه بعد كده هبقى أعرفه.',
+      message: 'Nobody by that name is in my knowledge. If the owner introduces them later I will know them.',
     };
   }
   const shaped = matches.map((row) => ({
     name: row.name,
     phone: row.phone || null,
-    who: row.who || 'معلومات قليلة',
+    who: row.who || 'little information',
     relation: row.relation || null,
     traits: row.traits || null,
     notes: row.notes || null,
@@ -127,7 +112,7 @@ export async function whoIs(userId, term) {
     found: true,
     count: shaped.length,
     ambiguous: shaped.length > 1,
-    ask: shaped.length > 1 ? 'فيه أكتر من واحد بالاسم ده — اسأل المالك «أنهي فلان؟» واذكر الاحتمالات.' : null,
+    ask: shaped.length > 1 ? 'There is more than one person with that name - ask the owner which one and list the matches.' : null,
     people: shaped,
   };
 }

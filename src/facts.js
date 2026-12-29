@@ -1,23 +1,23 @@
-// ذاكرة الحقائق: «افتكر إن الشغل بيبدأ ٩» بتتحفظ كحقيقة بتاريخ.
-// لو نفس الحقيقة اتقالت بشكل مختلف، بنحدّث القديمة بدل ما نكررها،
-// وبنحتفظ بتاريخ الإنشاء وتاريخ آخر تحديث عشان نعرف إمتى اتغيّرت.
+// Fact memory: "remember that work starts at 9" is saved as a fact with a date.
+// If the same fact is said differently, the old one is updated instead of duplicated, and the
+// creation date and last update date are kept so it is clear when it changed.
 import { query } from './db.js';
 import { indexChunk } from './memory.js';
 
-const MAX_FACTS = 40; // أقصى عدد حقائق بتدخل البرومبت
+const MAX_FACTS = 40; // the most facts that go into the prompt
 const MAX_CHARS = 300;
 
-// تطبيع بسيط للمقارنة: من غير تشكيل ولا علامات ولا مسافات زيادة.
+// Simple normalization for comparison: no diacritics, no punctuation and no extra spaces.
 export function normalizeFact(value) {
   return String(value || '')
     .replace(/[\u064B-\u0652]/g, '')
-    .replace(/[.،,!?؛:]/g, ' ')
+    .replace(/[.,!?;:]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
 }
 
-// تشابه بسيط بالكلمات: لو نص الكلمات مشترك، دي نفس الحقيقة.
+// Simple word overlap: if half the words are shared, it is the same fact.
 export function similarFacts(a, b) {
   const wordsA = new Set(normalizeFact(a).split(' ').filter((w) => w.length > 2));
   const wordsB = new Set(normalizeFact(b).split(' ').filter((w) => w.length > 2));
@@ -29,7 +29,7 @@ export function similarFacts(a, b) {
 
 export async function rememberFact(userId, fact) {
   const text = String(fact || '').trim().slice(0, MAX_CHARS);
-  if (!text) return { ok: false, error: 'الحقيقة فاضية.' };
+  if (!text) return { ok: false, error: 'The fact is empty.' };
 
   const { rows: existing } = await query(
     "SELECT id, fact FROM facts WHERE user_id = $1 AND active = true ORDER BY id DESC LIMIT 200",
@@ -74,10 +74,10 @@ export async function listFacts(userId, limit = MAX_FACTS) {
   return rows;
 }
 
-// بيتحقن في البرومبت، فالموديل بيشوف الحقائق قبل أي رد.
+// Injected into the prompt, so the model sees the facts before any reply.
 export async function factsBlock(userId) {
   const facts = await listFacts(userId);
   if (!facts.length) return '';
   const lines = facts.map((row) => `- ${row.fact}`);
-  return `\n\nحقائق محفوظة عن صاحبك (استخدمها، ولو حاجة منها اتغيّرت حدّثها):\n${lines.join('\n')}`;
+  return `\n\nSaved facts about your owner (use them, and update any that have changed):\n${lines.join('\n')}`;
 }

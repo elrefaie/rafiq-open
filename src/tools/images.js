@@ -1,5 +1,5 @@
-// صور من Pollinations: مجاني ومن غير مفتاح. بنبني رابط الصورة ونبعته لتليجرام
-// على طول (تليجرام بيجيب الصورة بنفسه)، فمفيش بايتات بتتحمل عندنا.
+// Images from Pollinations: free and with no key. The image URL is built and sent to Telegram
+// straight away (Telegram fetches the image itself), so no bytes are downloaded here.
 import { config } from '../config.js';
 import { sendPhoto } from '../telegram-api.js';
 
@@ -17,24 +17,24 @@ export function imageUrl(prompt, { width = 1024, height = 1024, seed = null } = 
 
 export async function imageTool(args = {}, user = {}) {
   const url = imageUrl(args.prompt, { width: args.width, height: args.height, seed: args.seed });
-  if (!url) return { ok: false, error: 'محتاج وصف للصورة.' };
+  if (!url) return { ok: false, error: 'An image description is needed.' };
 
-  // بنتأكد إن الخدمة ردت بصورة قبل ما نقول للمستخدم إن الصورة جاهزة.
+  // The service is checked to have answered with an image before the user is told it is ready.
   const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(60_000) });
   const type = res.headers.get('content-type') || '';
   if (!res.ok || !type.startsWith('image/')) {
-    // المجاني على Pollinations: صورة واحدة كل ٤٥ ثانية للشبكة الواحدة.
+    // The free tier on Pollinations: one image every 45 seconds per network.
     if (res.status === 402) {
       return {
         ok: false,
-        error: 'خدمة الصور المجانية مسموحة صورة واحدة كل ٤٥ ثانية، والحد مستهلك دلوقتي. جرّب بعد شوية صغيرة.',
+        error: 'The free image service allows one image every 45 seconds, and that limit is used up right now. Try again in a moment.',
       };
     }
-    return { ok: false, error: `خدمة الصور ردت ${res.status}. جرّب تاني بعد شوية.` };
+    return { ok: false, error: `The image service returned ${res.status}. Try again in a moment.` };
   }
 
   if (user.chat_id) {
     await sendPhoto(user.chat_id, url, args.caption || '');
   }
-  return { ok: true, url, text: 'الصورة جاهزة وبعتهالك.' };
+  return { ok: true, url, text: 'The image is ready and has been sent.' };
 }

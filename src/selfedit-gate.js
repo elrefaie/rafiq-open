@@ -1,7 +1,7 @@
-// بوابة التست: بنشغّل التستات على نسخة مؤقتة من الفرع، في عملية فرعية ببيئة
-// منظّفة — من غير توكن البوت ولا باسورد الداتابيز الحقيقية. لو مفيش قاعدة
-// بيانات مخصصة للبوابة (RF_GATE_DATABASE_URL) البوابة بتقفل وتقول إنها مش
-// متظبطة، بدل ما تجرب على الإنتاج.
+// The test gate: the suite runs on a temporary copy of the branch, in a child process with a clean
+// environment - without the bot token and without the real database password. If there is no database
+// dedicated to the gate (RF_GATE_DATABASE_URL) the gate closes and reports that it is not set up,
+// instead of trying against production.
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,9 +13,9 @@ import { logger } from './logger.js';
 const run = promisify(execFile);
 const GATE_TIMEOUT_MS = 6 * 60 * 1000;
 
-// قاعدة بيانات البوابة: لو فيه RF_GATE_DATABASE_URL بنستخدمها، وإلا بنقوم
-// PGlite محلي مؤقت (WebAssembly) على بورت عشوائي — معزول تمامًا عن الإنتاج
-// وبيمسح نفسه بعد كل تشغيل.
+// The gate database: if RF_GATE_DATABASE_URL is set it is used, otherwise a temporary local PGlite
+// (WebAssembly) comes up on a random port - fully isolated from production and it deletes itself
+// after every run.
 export function gateConfigured() {
   return true;
 }
@@ -42,7 +42,7 @@ function repoUrl() {
   return `https://x-access-token:${config.github.token}@github.com/${config.github.repo}.git`;
 }
 
-// بيئة نظيفة: مفيش أسرار، ومفيش اتصال بقاعدة البيانات الحقيقية.
+// A clean environment: no secrets, and no connection to the real database.
 function cleanEnv(databaseUrl) {
   return {
     PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
@@ -55,7 +55,7 @@ function cleanEnv(databaseUrl) {
 
 export function parseResult(output) {
   const text = String(output || '');
-  const match = /كل الاختبارات نجحت \((\d+)\)/.exec(text);
+  const match = /All tests passed \((\d+)\)/.exec(text);
   if (match) return { ok: true, count: Number(match[1]) };
   return { ok: false, count: 0 };
 }
@@ -68,7 +68,7 @@ export async function runGate({ branch }) {
       logger.error('gate temp db failed', err, { source: 'selfedit.gate' });
       return null;
     });
-    if (!tempDb) return { ok: false, error: 'مش قادر أقوم قاعدة بيانات مؤقتة للتستات، فمفيش دمج.' };
+    if (!tempDb) return { ok: false, error: 'Could not start a temporary database for the tests, so there is no merge.' };
     databaseUrl = tempDb.url;
   }
   const dir = await mkdtemp(join(tmpdir(), 'rafiq-gate-'));
@@ -78,7 +78,7 @@ export async function runGate({ branch }) {
       timeout: 120_000,
       env: { PATH: process.env.PATH || '/usr/bin:/bin' },
     });
-    // نفس الاعتماديات: package.json ممنوع يتعدل، فبنستخدم node_modules بتاعة الخدمة.
+    // The same dependencies: package.json must not be touched, so the service's node_modules is used.
     await symlink(join(process.cwd(), 'node_modules'), join(dir, 'node_modules'), 'dir').catch(() => {});
 
     const result = await new Promise((resolve) => {

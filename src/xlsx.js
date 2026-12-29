@@ -1,5 +1,5 @@
-// قراءة ملفات Excel (xlsx) من غير أي مكتبة: ملف xlsx أصله ZIP فيه XML،
-// فبنفكّه بنفس قارئ الـzip بتاعنا وبعدين بنقرا الخلايا.
+// Reading Excel files (xlsx) without any library: an xlsx file is a ZIP holding XML, so it is
+// unpacked with our own zip reader and then the cells are read.
 import { readZip } from './zip.js';
 
 const MAX_ROWS = 200;
@@ -14,7 +14,7 @@ function unescapeXml(value) {
     .replace(/&amp;/g, '&');
 }
 
-// نصوص الخلايا المشتركة: كل <si> فيه <t> واحد أو أكتر.
+// Shared cell strings: every <si> holds one or more <t>.
 export function parseSharedStrings(xml) {
   const out = [];
   for (const si of String(xml || '').match(/<si[\s\S]*?<\/si>/g) || []) {
@@ -31,7 +31,7 @@ function columnIndex(ref) {
   return index - 1;
 }
 
-// ورقة واحدة: كل صف بيتحول لمصفوفة قيم، والخلايا الفاضية بتتساب مكانها.
+// One sheet: every row becomes an array of values, and empty cells keep their place.
 export function parseSheet(xml, shared = [], { maxRows = MAX_ROWS, maxCols = MAX_COLS } = {}) {
   const rows = [];
   for (const rowXml of String(xml || '').match(/<row[\s\S]*?<\/row>/g) || []) {
@@ -65,7 +65,7 @@ export function readXlsx(buffer) {
   const sheetNames = [...byName.keys()]
     .filter((name) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
     .sort();
-  if (!sheetNames.length) throw new Error('الملف مش شيت Excel مفهوم.');
+  if (!sheetNames.length) throw new Error('The file is not a readable Excel sheet.');
   const sheets = sheetNames.map((name) => ({
     name,
     rows: parseSheet(byName.get(name), shared),
@@ -73,11 +73,11 @@ export function readXlsx(buffer) {
   return { sheets, truncated: archive.files.length >= 40 };
 }
 
-// الشكل اللي الموديل بيقراه: كل صف في سطر، القيم مفصولة بـ|.
+// The shape the model reads: one row per line, values separated by |.
 export function sheetsToText(workbook, fileName = '') {
-  const lines = [`محتوى الشيت «${fileName}»:`];
+  const lines = [`Sheet contents "${fileName}":`];
   for (const sheet of workbook.sheets) {
-    lines.push('', `# ${sheet.name} (${sheet.rows.length} صف)`);
+    lines.push('', `# ${sheet.name} (${sheet.rows.length} rows)`);
     for (const row of sheet.rows) {
       const cells = row.map((cell) => String(cell).replace(/\|/g, '/')).join(' | ');
       if (cells.trim()) lines.push(cells);

@@ -1,8 +1,8 @@
-// تنظيف النص من الباسوردات قبل ما يتخزن في messages.
-// مفيش imports هنا عن قصد: db.js بيستوردها، ولو استوردت db.js تبقى دورة.
-const KEYWORD = /(باسورد|باسوورد|password|passcode|كلمة\s*السر|كلمه\s*السر)/i;
+// Scrubbing passwords out of text before it is stored in messages.
+// No imports here on purpose: db.js imports this, and importing db.js back would be a cycle.
+const KEYWORD = /(password|passcode|pass phrase)/i;
 
-// بيمسح آخر توكن شكله سر في أي سطر فيه كلمة باسورد.
+// Removes the last secret-looking token on any line that contains a password keyword.
 export function scrubText(text) {
   if (typeof text !== 'string' || !KEYWORD.test(text)) return text;
   return text
@@ -11,7 +11,7 @@ export function scrubText(text) {
       if (!KEYWORD.test(line)) return line;
       const parts = line.split(/\s+/);
       for (let i = parts.length - 1; i >= 0; i -= 1) {
-        const token = parts[i].replace(/[،,.؛;:"'()]/g, '');
+        const token = parts[i].replace(/[.,;:"'()]/g, '');
         if (KEYWORD.test(token)) continue;
         if (token.length >= 5 && /[0-9!@#$%^&*_\-+=?]/.test(token)) {
           const copy = [...parts];
@@ -24,7 +24,7 @@ export function scrubText(text) {
     .join('\n');
 }
 
-// بيستبدل أي سر معروف بالكامل، حتى لو المستخدم كتبه في سياق تاني.
+// Replaces any known secret in full, even if the user wrote it in another context.
 export function scrubKnown(text, secrets = []) {
   if (typeof text !== 'string') return text;
   let out = text;

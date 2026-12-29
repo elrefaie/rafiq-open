@@ -1,4 +1,4 @@
-// أوتوميشن المصروف: بيتنفذ لما المستخدم يأكد إنه سجّل مصروف.
+// Expense automation: it runs when the user confirms an expense was recorded.
 import { query } from './db.js';
 import { sendText } from './telegram-api.js';
 import { logger } from './logger.js';
@@ -6,16 +6,16 @@ import { logger } from './logger.js';
 export async function createExpenseAutomation(userId, { title, message } = {}) {
   const text = String(message || '').trim();
   const name = String(title || '').trim() || text.slice(0, 40);
-  if (!text) return { ok: false, error: 'محتاج النص اللي أبعته لما أسجل مصروف.' };
+  if (!text) return { ok: false, error: 'The text to send when an expense is recorded is needed.' };
   await query("ALTER TABLE automations ADD COLUMN IF NOT EXISTS \"trigger\" text NOT NULL DEFAULT 'time'");
   const { rows } = await query(
     'INSERT INTO automations (user_id, title, message, every, at_time, weekday, "trigger") VALUES ($1, $2, $3, $4, $5, NULL, $6) RETURNING id, title, message, enabled',
     [userId, name.slice(0, 80), text.slice(0, 800), 'daily', '00:00', 'expense'],
   );
-  return { ok: true, automation: rows[0], summary: `«${name.slice(0, 80)}» — لما أسجل مصروف` };
+  return { ok: true, automation: rows[0], summary: `"${name.slice(0, 80)}" - when an expense is recorded` };
 }
 
-// بيتنده من expenses.setStatus بعد التأكيد. بيبعت لصاحب الأوتوميشن بس.
+// Called from expenses.setStatus after confirmation. It sends only to the automation's owner.
 export async function fireExpenseAutomations(userId, expense = {}) {
   if (!userId) return { fired: [] };
   const { rows: users } = await query('SELECT id, chat_id FROM users WHERE id = $1', [userId]);

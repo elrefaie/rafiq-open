@@ -1,14 +1,12 @@
-// هوية صاحب الحساب: الأسماء اللي بتشير لنفس الشخص في تفريغ الاجتماعات.
-// المالك بيتكلم عن نفسه باسمه أو بلقبه، ولازم التطبيق يفهم إن دول نفس الشخص.
+// The account owner's identity: the names that point at the same person in a meeting transcript.
+// The owner refers to themselves by name or nickname, and the app has to understand these are the
+// same person.
 import { config } from './config.js';
 
-// تطبيع عربي: نشيل التشكيل، نوحّد الألف والياء والتاء المربوطة، ونشيل المسافات الزيادة.
+// Normalization: drop diacritics, strip extra spaces.
 export function normalizeName(value) {
   return String(value || '')
     .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
-    .replace(/[أإآٱ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -24,8 +22,8 @@ export function isOwnerName(name) {
   return ownerAliases().includes(n);
 }
 
-// وصف مختصر للموديل: مين صاحب الاجتماع وإزاي يكتب التزاماته.
+// A short description for the model: who the meeting owner is and how to write their commitments.
 export function ownerIdentityHint() {
   const aliases = config.ownerAliases || [];
-  return `صاحب الاجتماع هو ${config.ownerName} (بيتنادى كمان: ${aliases.join('، ')}). أي متحدث مؤكد إنه هو، التزاماته بتتكتب بصيغة «أنت» مش كشخص غريب.`;
+  return `The meeting owner is ${config.ownerName} (also known as: ${aliases.join(', ')}). Any speaker confirmed to be them has their commitments written as "you", not as an outside person.`;
 }

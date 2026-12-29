@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
-// المفتاح بييجي من متغير بيئة على السيرفر (RAFIQ_VAULT_KEY) — ٣٢ بايت hex.
-// مش في الكود ولا في الداتابيز ولا في git.
+// The key comes from an environment variable on the server (RAFIQ_VAULT_KEY) - 32 bytes in hex.
+// Not in the code, not in the database and not in git.
 export function vaultKey() {
   const raw = String(process.env.RAFIQ_VAULT_KEY || '').trim();
   if (!/^[0-9a-fA-F]{64}$/.test(raw)) return null;
@@ -12,8 +12,8 @@ export function vaultReady() {
   return vaultKey() !== null;
 }
 
-// AES-256-GCM: IV عشوائي ١٢ بايت لكل حفظ، و AAD بيربط السر بمالكه وموقعه
-// (نقل صف من مكان لمكان تاني بيفشل عند الفك).
+// AES-256-GCM: a random 12-byte IV on every save, and the AAD ties the secret to its owner and its
+// position (moving a row elsewhere fails to decrypt).
 export function encryptSecret(plain, aad) {
   const key = vaultKey();
   if (!key) throw new Error('vault_locked');

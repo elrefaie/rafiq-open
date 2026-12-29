@@ -1,5 +1,5 @@
-// أداة المستودع: قراءة وكتابة على فرع، وPR، ومتابعة التستات.
-// كل الكتابة على فرع rafiq/… والفرع الأساسي مقفول في الكود.
+// The repository tool: read and write on a branch, open a PR, and follow the tests.
+// All writing goes to a rafiq/... branch, and the base branch is closed in code.
 import { config } from '../config.js';
 import {
   createBranch,
@@ -14,15 +14,15 @@ import {
 
 export async function repoTool(args = {}) {
   if (!ready()) {
-    return { ok: false, error: 'جيت هاب مش متوصل. محتاج RF_GITHUB_TOKEN و RF_GITHUB_REPO.' };
+    return { ok: false, error: 'GitHub is not connected. RF_GITHUB_TOKEN and RF_GITHUB_REPO are needed.' };
   }
 
   const action = String(args.action || '').trim();
   try {
     return await runAction(action, args);
   } catch (err) {
-    // أخطاء متوقعة (فرع ممنوع، ملف مش موجود، رفض من جيت هاب) بترجع نص مفهوم
-    // بدل "خطأ داخلي" عشان الموديل يعرف يصلح نفسه.
+    // Expected errors (blocked branch, missing file, a GitHub refusal) come back as readable text
+    // instead of "internal error", so the model can fix itself.
     return { ok: false, action, error: err.message };
   }
 }
@@ -55,7 +55,7 @@ async function runAction(action, args) {
     default:
       return {
         ok: false,
-        error: 'action لازم تكون واحدة من: list، read، branch، write، pr، status، logs',
+        error: 'action must be one of: list, read, branch, write, pr, status, logs',
         repo: config.github.repo,
       };
   }

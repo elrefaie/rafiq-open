@@ -1,4 +1,4 @@
-// أوتوميشن بكلمة: المستخدم بيقول «لما أكتب كلمة كذا اعمل كذا»، وبننفذه أول ما الكلمة تيجي في رسالته.
+// Keyword automation: the user says "when I write this word, do that", and it runs as soon as the word appears in their message.
 import { query } from './db.js';
 import { logger } from './logger.js';
 
@@ -12,16 +12,16 @@ export async function createKeywordAutomation(userId, { title, message, keyword 
   const text = String(message || '').trim();
   const key = String(keyword || '').trim();
   const name = String(title || '').trim() || text.slice(0, 40);
-  if (!text) return { ok: false, error: 'محتاج النص اللي أبعته لما الكلمة تيجي.' };
-  if (!key) return { ok: false, error: 'محتاج الكلمة اللي أشغّل عليها.' };
+  if (!text) return { ok: false, error: 'The text to send when the word appears is needed.' };
+  if (!key) return { ok: false, error: 'The word to trigger on is needed.' };
   const { rows } = await query(
     'INSERT INTO automations (user_id, title, message, every, at_time, weekday, "trigger", keyword) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7) RETURNING id, title, message, keyword, enabled',
     [userId, name.slice(0, 80), text.slice(0, 800), 'daily', '00:00', 'keyword', key.slice(0, 60)],
   );
-  return { ok: true, automation: rows[0], summary: `«${name.slice(0, 80)}» — لما تكتب «${key.slice(0, 60)}»` };
+  return { ok: true, automation: rows[0], summary: `"${name.slice(0, 80)}" - when you write "${key.slice(0, 60)}"` };
 }
 
-// بيتنده من processUpdate بعد ما نتأكد إن المرسل عضو شغال. بيقرا أوتوميشنات الكلمة بس.
+// Called from processUpdate once the sender is confirmed to be an active member. Reads keyword automations only.
 export async function fireKeywordAutomations(user, text) {
   const body = String(text || '').trim().toLowerCase();
   if (!user || !user.id || !body) return { fired: [] };

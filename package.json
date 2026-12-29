@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "رفيق (Rafiq) - personal Telegram assistant (Node.js + Postgres)",
+  "description": "Rafiq - personal Telegram assistant (Node.js + Postgres)",
   "engines": {
     "node": ">=20"
   },

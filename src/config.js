@@ -1,5 +1,5 @@
-// كل الإعدادات من متغيرات البيئة، عشان نفس الكود يشتغل محلياً وعلى Railway
-// وعلى السيرفر الخاص بعدين من غير أي تعديل في الكود.
+// All settings come from environment variables, so the same code runs locally, on Railway
+// and on a private server later with no change to the code.
 process.env.TZ = process.env.TZ || 'Africa/Cairo';
 
 function num(value, fallback) {
@@ -18,17 +18,17 @@ const databaseUrl = process.env.DATABASE_URL || '';
 
 export const config = {
   port: num(process.env.PORT, 3000),
-  // على سيرفر وراه Caddy/nginx خليه 127.0.0.1 عشان البورت مايبقاش مكشوف للعالم
+  // On a server behind Caddy or nginx keep it 127.0.0.1 so the port is not exposed to the world
   host: process.env.RF_HOST || '0.0.0.0',
   timezone: process.env.TZ,
-  ownerName: process.env.RF_OWNER_NAME || 'المالك',
+  ownerName: process.env.RF_OWNER_NAME || 'Owner',
   databaseUrl,
   databaseSsl:
     process.env.RF_PGSSL === 'true' ||
     process.env.RF_PGSSL === '1' ||
     /sslmode=require/.test(databaseUrl) ||
     /neon\.tech|supabase\.co|render\.com|amazonaws\.com/.test(databaseUrl),
-  // Railway: RAILWAY_PUBLIC_DOMAIN · Render: RENDER_EXTERNAL_URL · أي هوست تاني: RF_PUBLIC_URL
+  // Railway: RAILWAY_PUBLIC_DOMAIN - Render: RENDER_EXTERNAL_URL - any other host: RF_PUBLIC_URL
   publicUrl: (
     process.env.RF_PUBLIC_URL ||
     (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '') ||
@@ -36,12 +36,13 @@ export const config = {
     ''
   ).replace(/\/$/, ''),
   adminToken: process.env.RF_ADMIN_TOKEN || '',
-  // أسماء صاحب الحساب زي ما بتظهر في تفريغ الاجتماعات (كلها بتشير لنفس الشخص).
+  // The account owner names as they appear in meeting transcripts (all point at the same person).
   ownerAliases: list(process.env.RF_OWNER_ALIASES).length
     ? list(process.env.RF_OWNER_ALIASES)
-    : ['المالك', 'المالك الرفاعي', 'المالك الرفاعى', 'الرفاعي', 'الرفاعى', 'رفاعي', 'رفاعى', 'Owner', 'Owner Elrefaie', 'Elrefaie'],
-  // الاجتماعات: موديل Gemini اللي بيفرّغ ويحلل. افتراضيًا نفس عيلة الموديل
-  // اللي رفيق شغال بيها، وممكن نغيّره من متغير بيئة من غير أي تعديل في الكود.
+    // Public copy: put your own names here, for example ['Your Name', 'Owner'], or set RF_OWNER_ALIASES.
+    : [],
+  // Meetings: the Gemini model that transcribes and analyses. By default the same model family
+  // Rafiq runs on, and it can be changed from an environment variable with no code change.
   meeting: {
     model: process.env.RF_MEETING_MODEL || process.env.RF_GEMINI_MODEL || 'gemini-3.5-flash-lite',
   },
@@ -49,9 +50,9 @@ export const config = {
     token: process.env.RF_TELEGRAM_BOT_TOKEN || '',
     webhookSecret: process.env.RF_TELEGRAM_WEBHOOK_SECRET || '',
     apiBase: (process.env.RF_TELEGRAM_API_BASE || 'https://api.telegram.org').replace(/\/$/, ''),
-    // لو متظبط، بيتسجل مالك من الأول. لو فاضي، أول شات يعمل /start يبقى المالك.
+    // If set, an owner is registered from the start. If empty, the first chat that runs /start becomes the owner.
     ownerChatId: (process.env.RF_OWNER_CHAT_ID || '').trim(),
-    // أكواد دعوة صالحة (كل كود بيتستخدم مرة واحدة). فاضية = البوت مقفول على المالك.
+    // Valid invite codes (each code is used once). Empty means the bot is closed to the owner only.
     inviteCodes: list(process.env.RF_INVITE_CODES),
   },
   llm: {
@@ -66,20 +67,20 @@ export const config = {
       model: process.env.RF_OPENAI_MODEL || 'gpt-4o-mini',
       baseUrl: (process.env.RF_OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
     },
-    // مزوّدان مجانيان متوافقان مع OpenAI، بيستخدموا نفس المحوّل
+    // Two free OpenAI-compatible providers, using the same adapter
     groq: {
       apiKey: process.env.RF_GROQ_API_KEY || '',
       model: process.env.RF_GROQ_MODEL || 'qwen/qwen3.8-27b',
-      // الحصة على جروق لكل موديل، فكل موديل هنا طبقة حصة لوحده.
+      // Groq quotas are per model, so each model here is its own quota layer.
       models: (process.env.RF_GROQ_MODELS
         || 'qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b,allam-2-7b')
         .split(',').map((m) => m.trim()).filter(Boolean),
-      // تفريغ الصوت احتياطي: بيشتغل بس لو Gemini رجّع 429 أو فشل.
+      // Audio transcription fallback: used only if Gemini returns 429 or fails.
       transcribeModel: process.env.RF_GROQ_TRANSCRIBE_MODEL || 'whisper-large-v3',
       baseUrl: (process.env.RF_GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
     },
-    // Cloudflare Workers AI: متوافق مع OpenAI كمان، بس الـURL فيه account id
-    // و10,000 Neuron في اليوم مجانًا على خطة Workers Free.
+    // Cloudflare Workers AI: also OpenAI compatible, but the URL carries an account id
+    // and 10,000 Neurons a day free on the Workers Free plan.
     cloudflare: {
       apiKey: process.env.RF_CLOUDFLARE_API_TOKEN || '',
       accountId: process.env.RF_CLOUDFLARE_ACCOUNT_ID || '',
@@ -90,7 +91,7 @@ export const config = {
         || `https://api.cloudflare.com/client/v4/accounts/${process.env.RF_CLOUDFLARE_ACCOUNT_ID || 'none'}/ai/v1`)
         .replace(/\/$/, ''),
     },
-    // GitHub Models: مجاني بتوكن GitHub بصلاحية models:read.
+    // GitHub Models: free with a GitHub token that has models:read.
     githubModels: {
       apiKey: process.env.RF_GITHUB_MODELS_TOKEN || '',
       model: process.env.RF_GITHUB_MODELS_MODEL || 'openai/gpt-4o-mini',
@@ -104,9 +105,9 @@ export const config = {
       model: process.env.RF_OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free',
       baseUrl: (process.env.RF_OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, ''),
     },
-    // NVIDIA NIM (build.nvidia.com): مفتاح مجاني من غير كارت، ومتوافق مع OpenAI.
-    // Nemotron 3 Ultra 550B-A55B: سياق لحد مليون توكن، بس بنحط حد أصغر عشان
-    // الطلب الكبير مايروحش على مزوّد صغير ونضيّع محاولة.
+    // NVIDIA NIM (build.nvidia.com): a free key with no card, OpenAI compatible.
+    // Nemotron 3 Ultra 550B-A55B: context up to a million tokens, but we set a smaller limit so a
+    // large request does not go to a small provider and waste an attempt.
     nvidia: {
       apiKey: process.env.RF_NVIDIA_API_KEY || '',
       model: process.env.RF_NVIDIA_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b',
@@ -115,41 +116,47 @@ export const config = {
       baseUrl: (process.env.RF_NVIDIA_BASE_URL || 'https://integrate.api.nvidia.com/v1').replace(/\/$/, ''),
     },
   },
-  // صور: Pollinations مجاني ومن غير مفتاح.
+  // Images: Pollinations is free and needs no key.
   images: {
     baseUrl: (process.env.RF_IMAGES_BASE_URL || 'https://image.pollinations.ai/prompt')
       .replace(/\/$/, ''),
   },
-  // بحث ويب: Tavily مجاني 1000 كريديت/شهر (البحث البسيط = كريديت).
+  // Web search: Tavily is free at 1000 credits a month (a basic search is one credit).
   search: {
     tavilyKey: process.env.RF_TAVILY_API_KEY || '',
     baseUrl: (process.env.RF_TAVILY_BASE_URL || 'https://api.tavily.com').replace(/\/$/, ''),
   },
-  // قراءة أي لينك: r.jina.ai مجاني ومن غير مفتاح، وبيحوّل الصفحة لنص.
+  // Reading any link: r.jina.ai is free and needs no key, and turns the page into text.
   links: {
     readerBase: (process.env.RF_LINK_READER_BASE || 'https://r.jina.ai').replace(/\/$/, ''),
   },
-  // ملخص المحادثة بيتجدد كل عدد رسايل، وبيتحقن في البرومبت.
+  // The conversation summary refreshes every N messages and is injected into the prompt.
   summaryEveryMessages: Number(process.env.RF_SUMMARY_EVERY || 30),
-  // أخبار اقتصادية: خلاصة RSS + فلتر صارم على البلاستيك والدولار والطاقة.
+  // Business news: RSS feeds plus a strict filter on plastics, the dollar and energy.
   news: {
-    // المصادر: المصري اليوم (أخبار عامة محدثة) + Enterprise (اقتصادي).
-    // youm7 اتشال لأنه بقى بيرد 301 على صفحة HTML بدل RSS (وقف الأخبار ٣ أيام).
+    // Sources: Youm7 (general breaking news) plus Enterprise (business).
+    // youm7 was removed because it started answering 301 to an HTML page instead of RSS (news stopped for 3 days).
     feeds: (process.env.RF_NEWS_FEEDS
       || 'https://www.almasryalyoum.com/rss/rssfeed,https://enterprise.press/feed/')
       .split(',').map((u) => u.trim()).filter(Boolean),
-    // فحص الإرسال: كل ١٠ دقايق عشان أول رسالة بعد ٧:٥٥ تطلع بسرعة.
+    // Extra sources: Enterprise now 301s to enterpriseam.com and the feed there is empty
+    // (zero items) since 12-23. The EGX and Amwal El Ghad feeds work and are business focused, and they are added in
+    // the scheduler on top of any feeds set in the environment (RF_NEWS_FEEDS), not instead of them.
+    extraFeeds: (process.env.RF_NEWS_EXTRA_FEEDS
+      || 'https://www.alborsaanews.com/feed,https://www.amwalalghad.com/feed')
+      .split(',').map((u) => u.trim()).filter(Boolean),
+    // Send check: every 10 minutes so the first message after 07:55 goes out quickly.
     checkMinutes: Number(process.env.RF_NEWS_CHECK_MINUTES || 10),
-    // قراءة المصادر: كل ساعة، عشان مانضربش المواقع بطلبات كتيرة.
+    // Feed reading: every hour, so we do not hammer the sites with requests.
     fetchMinutes: Number(process.env.RF_NEWS_FETCH_MINUTES || 60),
     keywords: (process.env.RF_NEWS_KEYWORDS
-      || 'بلاستيك,بوليمر,بتروكيماويات,نافتا,راتنج,خامات,pp,pe,pvc,pet,دولار,الجنيه,سعر الصرف,المركزي,طاقة,كهرباء,بترول,غاز,وقود,سولار')
+      || 'plastic,polymer,petrochemicals,naphtha,resin,raw materials,pp,pe,pvc,pet,dollar,exchange rate,central bank,energy,electricity,petroleum')
       .split(',').map((w) => w.trim()).filter(Boolean),
   },
-  // الصوت: Gemini TTS بصوت Achird لرسالة الأخبار. لو RF_TTS_MODEL فاضي
-  // بنكتشف موديل TTS من قائمة موديلات Gemini وقت التشغيل.
-  // الذاكرة الدلالية: موديل embeddings من Gemini (لو فاضي بيتكشف وقت التشغيل)
-  // وأبعاد المتجه لازم تطابق عمود vector في الداتابيز.
+  // Audio: Gemini TTS with the Achird voice for the news message. If RF_TTS_MODEL is empty
+  // we discover a TTS model from the Gemini model list at runtime.
+  // Semantic memory: an embeddings model from Gemini (discovered at runtime if empty)
+  // and the vector dimensions must match the vector column in the database.
   embedding: {
     model: process.env.RF_EMBED_MODEL || '',
     dim: Number(process.env.RF_EMBED_DIM || 768),
@@ -158,16 +165,16 @@ export const config = {
     model: process.env.RF_TTS_MODEL || '',
     voice: process.env.RF_TTS_VOICE || 'Achird',
   },
-  // مراقبة مشاريع مستقل: RSS مجاني، فحص كل 12 دقيقة، وفلتر على شغل المالك.
+  // Freelance project watch: free RSS, a check every 12 minutes, and a filter on the owner work.
   jobs: {
     rssUrl: process.env.RF_JOBS_RSS_URL || 'https://mostaql.com/rss',
     checkMinutes: Number(process.env.RF_JOBS_CHECK_MINUTES || 12),
     keywords: (process.env.RF_JOBS_KEYWORDS
-      || 'apex,oracle,pl/sql,plsql,erp,zatca,فاتورة إلكترونية,فاتوره الكترونيه,next.js,nextjs,react,رياكت')
+      || 'apex,oracle,pl/sql,plsql,erp,zatca,invoice,next.js,nextjs,react')
       .split(',').map((w) => w.trim()).filter(Boolean),
   },
-  // الفيديو: مزوّدان مجانيان. المفاتيح من الخزنة، والروابط قابلة للتغيير
-  // عشان الاختبارات تشغّل سيرفر مزيّف بدل الشبكة.
+  // Video: two free providers. The keys come from the vault, and the URLs can be changed
+  // so the tests can run a fake server instead of the network.
   video: {
     fablunKey: process.env.RF_FABLUN_API_KEY || '',
     fablunBaseUrl: (process.env.RF_FABLUN_BASE_URL || 'https://fablun.com/api/v3').replace(/\/$/, ''),
@@ -175,52 +182,52 @@ export const config = {
     siliconflowBaseUrl: (process.env.RF_SILICONFLOW_BASE_URL || 'https://api.siliconflow.cn/v1').replace(/\/$/, ''),
     json2videoKey: process.env.RF_JSON2VIDEO_API_KEY || '',
     json2videoBaseUrl: (process.env.RF_JSON2VIDEO_BASE_URL || 'https://api.json2video.com/v2').replace(/\/$/, ''),
-    // أقصى وقت نستنى فيه الرندر قبل ما نقول للمستخدم إنه لسه شغال
+    // The longest we wait for a render before telling the user it is still running
     waitSeconds: num(process.env.RF_VIDEO_WAIT_SECONDS, 180),
-    // كل قد إيه بنسأل على الرندر (الافتراضي ٥ ثواني، والاختبارات بتقصّره)
+    // How often we poll the render (5 seconds by default, the tests shorten it)
     pollMs: num(process.env.RF_VIDEO_POLL_MS, 5000),
   },
   notesDir: process.env.RF_NOTES_DIR || './data/notes',
-  // حصص يومية لكل مستخدم (المالك معفى). صفر = بلا حد.
+  // Daily quotas per user (the owner is exempt). Zero means no limit.
   limits: {
     messages: num(process.env.RF_LIMIT_MESSAGES, 60),
     searches: num(process.env.RF_LIMIT_SEARCHES, 10),
     images: num(process.env.RF_LIMIT_IMAGES, 10),
-    // تعديل صورة موجودة (Cloudflare) بيتحسب لكل المستخدمين بما فيهم المالك،
-    // عشان الـ10,000 Neuron اليومية مايستهلكهاش مستخدم واحد.
+    // Editing an existing image (Cloudflare) counts for every user including the owner,
+    // so one user does not burn the daily 10,000 Neurons.
     imageEdits: num(process.env.RF_LIMIT_IMAGE_EDITS, 20),
     videos: num(process.env.RF_LIMIT_VIDEOS, 2),
   },
-  // تعديل الكود من الشات: مقفول افتراضيًا، ولما يتفتح بيرفع على فرع ويفتح PR
-  // بس — الدمج بإيد المالك، مفيش auto-merge.
-  // اسم مستخدم الويب بتاع المالك (يتظبط على حسابه وقت التشغيل).
+  // Editing code from chat: off by default, and when on it pushes a branch and opens a PR
+  // only - merging is the owner hand, there is no auto-merge.
+  // The owner web username (set on the account at runtime).
   ownerUsername: process.env.RF_OWNER_USERNAME || 'owner_test',
-  // صحة المزوّدين: مدة إخراج المزوّد الواقع، وأقصى وقت لمحاولة واحدة.
+  // Provider health: how long a failed provider stays out, and the longest single attempt.
   llmHealth: {
     cooldownMinutes: num(process.env.RF_LLM_COOLDOWN_MINUTES, 15),
     attemptTimeoutMs: num(process.env.RF_LLM_ATTEMPT_TIMEOUT_MS, 25_000),
   },
   selfEdit: {
     enabled: String(process.env.RF_SELF_EDIT || '').toLowerCase() === 'on',
-    // قاعدة بيانات منفصلة للتستات. لو فاضية، بوابة التست بتقفل ومفيش دمج.
+    // A separate database for tests. If empty, the test gate closes and nothing merges.
     gateDatabaseUrl: process.env.RF_GATE_DATABASE_URL || '',
-    // 'local' = التستات جوه الخدمة، 'actions' = على GitHub Actions. الخطة
-    // المجانية على Render مش بتستحمل تشغيل التستات جوه نفس الكونتينر.
+    // 'local' = tests inside the service, 'actions' = on GitHub Actions. The free
+    // plan on Render cannot carry running the tests inside the same container.
     gateMode: (process.env.RF_GATE_MODE || 'local').toLowerCase(),
-    // أقصى انتظار لنتيجة التستات على جيت هاب قبل ما نقفل التعديل.
+    // The longest we wait for the GitHub test result before closing the edit.
     gateWaitMinutes: num(process.env.RF_GATE_WAIT_MINUTES, 20),
   },
-  // حلقة التطوير المستمرة: تحسين واحد كل فترة، بوابة تستات، دمج، ورجوع تلقائي.
+  // The continuous development loop: one improvement at a time, a test gate, a merge, and automatic rollback.
   improve: {
     enabled: String(process.env.RF_IMPROVE || 'on').toLowerCase() === 'on',
     intervalHours: num(process.env.RF_IMPROVE_INTERVAL_HOURS, 6),
-    // بعد محاولة فاشلة (تستات أو موديل) بنحاول تاني بعد المدة دي بدل ٦ ساعات.
+    // After a failed attempt (tests or model) we retry after this interval instead of 6 hours.
     retryMinutes: num(process.env.RF_IMPROVE_RETRY_MINUTES, 10),
-    // مدة المراقبة بعد النشر قبل الحكم على التحسين.
+    // How long we watch after deploy before judging the improvement.
     observeMinutes: num(process.env.RF_IMPROVE_OBSERVE_MINUTES, 15),
     digestAt: process.env.RF_IMPROVE_DIGEST_AT || '21:00',
   },
-  // الدخول بجوجل: مقفول لحد ما الـclient يتحط. الإيميلات المسموحة صريحة.
+  // Google sign-in: off until the client is set. Allowed emails are explicit.
   google: {
     clientId: process.env.RF_GOOGLE_CLIENT_ID || '',
     clientSecret: process.env.RF_GOOGLE_CLIENT_SECRET || '',
@@ -230,20 +237,20 @@ export const config = {
     tokenUrl: process.env.RF_GOOGLE_TOKEN_URL || 'https://oauth2.googleapis.com/token',
     tokenInfoUrl: process.env.RF_GOOGLE_TOKENINFO_URL || 'https://oauth2.googleapis.com/tokeninfo',
   },
-  // وقت النسخة الاحتياطية اليومية (بتوقيت القاهرة). فاضي = متعطلة.
+  // Daily backup time (Cairo time). Empty means disabled.
   backupAt: process.env.RF_BACKUP_AT || '03:30',
   historyLimit: num(process.env.RF_HISTORY_LIMIT, 60),
   maxToolSteps: num(process.env.RF_MAX_TOOL_STEPS, 12),
-  // أقصى طول للرد الواحد. ١٥٠٠ كان قليل جداً لأي كود حقيقي.
+  // Max length of a single reply. 1500 was far too small for any real code.
   maxOutputTokens: num(process.env.RF_MAX_OUTPUT_TOKENS, 8192),
-  // جيت هاب: مستودع واحد بس، والتوكن fine-grained بصلاحية contents + pull requests.
+  // GitHub: one repository only, and a fine-grained token with contents + pull requests.
   github: {
     token: process.env.RF_GITHUB_TOKEN || '',
     repo: process.env.RF_GITHUB_REPO || '',
     baseBranch: process.env.RF_GITHUB_BASE_BRANCH || 'main',
     apiUrl: (process.env.RF_GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, ''),
   },
-  // تشغيل كود معزول (Judge0 CE، مجاني من غير مفتاح)
+  // Isolated code execution (Judge0 CE, free with no key)
   codeApiUrl: (process.env.RF_CODE_API_URL || 'https://ce.judge0.com').replace(/\/$/, ''),
   codeTimeoutMs: num(process.env.RF_CODE_TIMEOUT_MS, 30_000),
   dailySummaryAt:
@@ -255,14 +262,14 @@ export function missingConfig() {
   const missing = [];
   if (!config.databaseUrl) missing.push('DATABASE_URL');
   if (!config.telegram.token) missing.push('RF_TELEGRAM_BOT_TOKEN');
-  // الراوتينج بيسقط على أي مزوّد متظبط، فمفتاح واحد كفاية.
+  // Routing falls back to any configured provider, so one key is enough.
   const anyModelKey = [
     config.llm.gemini.apiKey,
     config.llm.openai.apiKey,
     config.llm.groq.apiKey,
     config.llm.openrouter.apiKey,
   ].some(Boolean);
-  if (!anyModelKey) missing.push('مفتاح موديل واحد على الأقل (RF_GEMINI_API_KEY أو غيره)');
+  if (!anyModelKey) missing.push('at least one model key (RF_GEMINI_API_KEY or another)');
   return missing;
 }
 

@@ -1,7 +1,7 @@
-// صحة المزوّدين: كل مزوّد ليه حالة من نتيجة النداء الفعلية، مش من إعدادات.
-// ٣ فشلات ورا بعض (429/5xx/شبكة/تايم آوت) بتخرّجه من الدورة لمدة محددة،
-// وبيرجع لوحده بعدها. الحالة في الذاكرة: لو الخدمة عملت restart بتبدأ نضيفة،
-// وده مقبول لأن أول نداء هو اللي بيحدد الحالة من جديد.
+// Provider health: each provider's state comes from real call results, not from settings.
+// Three failures in a row (429/5xx/network/timeout) take it out of the rotation for a set period,
+// and it comes back on its own afterwards. The state is in memory: after a restart it starts clean,
+// which is acceptable because the first call sets the state again.
 import { config } from '../config.js';
 
 export const MAX_FAILURES = 3;
@@ -15,7 +15,7 @@ function entry(name) {
   return state.get(name);
 }
 
-// واقع = عدّى عليه ٣ فشلات والوقت لسه ما خلصش. بعد المدة بيرجع لوحده.
+// Down = three failures have passed and the period has not ended. After it, it returns on its own.
 export function isDown(name, now = Date.now()) {
   const item = entry(name);
   if (!item.downUntil) return false;
@@ -62,8 +62,8 @@ export function reset() {
   state.clear();
 }
 
-// السلسلة بعد شيل اللي واقع. لو كلهم واقعين، بنرجّع السلسلة زي ما هي عشان
-// نجرب برضه: أفضل من إننا نقول للمستخدم مفيش حد متاح وإحنا ممكن ننجح.
+// The chain after removing what is down. If they are all down, the chain is returned as it is so a
+// call is still tried: better than telling the user nobody is available when it might work.
 export function usableChain(chain, now = Date.now()) {
   const usable = chain.filter((name) => !isDown(name, now));
   const down = chain.filter((name) => isDown(name, now));

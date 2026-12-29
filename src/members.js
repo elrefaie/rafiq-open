@@ -1,6 +1,6 @@
-// الأعضاء: قائمة المستخدمين وحالتهم، ورسالة الترحيب اللي بتوصل لأي حد داخل بكود
-// دعوة. الإيقاف مش حذف: البيانات بتفضل مكانها والمستخدم بيتقفل من الدخول،
-// والحذف المنطقي (removed) بيمنعه نهائيًا من غير ما نضيع تاريخه.
+// Members: the user list with their status, and the welcome message that reaches anyone who joins
+// with an invite code. Suspending is not deleting: the data stays where it is and the user is locked
+// out of signing in, and a soft delete (removed) blocks them for good without losing their history.
 import { config } from './config.js';
 import { query } from './db.js';
 import { logger } from './logger.js';
@@ -21,9 +21,9 @@ export async function listMembers() {
 }
 
 export async function setMemberStatus(ownerId, memberId, status) {
-  if (!MEMBER_STATUSES.includes(status)) return { ok: false, error: 'حالة غير معروفة.' };
+  if (!MEMBER_STATUSES.includes(status)) return { ok: false, error: 'Unknown status.' };
   if (Number(memberId) === Number(ownerId)) {
-    return { ok: false, error: 'مش هينفع تغيّر حالة حسابك انت.' };
+    return { ok: false, error: 'You cannot change the status of your own account.' };
   }
   const { rows } = await query(
     `UPDATE users SET status = $1
@@ -32,7 +32,7 @@ export async function setMemberStatus(ownerId, memberId, status) {
     [status, memberId],
   );
   const member = rows[0];
-  if (!member) return { ok: false, error: 'مفيش عضو بالرقم ده.' };
+  if (!member) return { ok: false, error: 'There is no member with that id.' };
   logger.info('member status changed', {
     source: 'members.setStatus',
     member_id: member.id,
@@ -41,20 +41,20 @@ export async function setMemberStatus(ownerId, memberId, status) {
   return { ok: true, member };
 }
 
-// رسالة أول مرة: بتقول للعضو الجديد هو عنده إيه، من غير ما تذكر حاجات مش متاحة له.
+// First-time message: tells a new member what they have, without mentioning anything they cannot use.
 export function welcomeMessage(user) {
-  const name = user?.display_name ? ` يا ${user.display_name}` : '';
+  const name = user?.display_name ? ` ${user.display_name}` : '';
   return [
-    `أهلًا${name} 👋`,
-    'أنا رفيق، مساعد المالك الشخصي. حسابك هنا مستقل: ملاحظاتك وتذكيراتك ومصاريفك بتاعتك انت لوحدك، والمالك مايشوفهاش.',
+    `Hi${name} 👋`,
+    'I am Rafiq, the owner\'s personal assistant. Your account here is separate: your notes, reminders and expenses are yours alone, and the owner does not see them.',
     '',
-    'اللي أقدر أعمله معاك:',
-    '• تذكيرات: «فكرني بكرة ٩ الصبح بأجدد اشتراك النت».',
-    '• ملاحظات: «احفظ ملاحظة عن اجتماع المصنع».',
-    '• مصاريف: «صرفت ٢٥٠ بنزين» — بيجيلك زرار تأكيد قبل الحفظ، وتقرير شهري.',
-    '• إدارة: «وريني تذكيراتي وملاحظاتي» وتقدر تعدّل أو تلغي بأزرار تأكيد.',
-    '• ملخص يومي لو حبيت.',
+    'What I can do with you:',
+    '• Reminders: "remind me tomorrow at 9am to renew the internet subscription".',
+    '• Notes: "save a note about the meeting".',
+    '• Expenses: "I spent 250 on fuel" - you get a confirmation button before it is saved, and a monthly report.',
+    '• Managing: "show me my reminders and notes", and you can edit or cancel with confirmation buttons.',
+    '• A daily summary if you want one.',
     '',
-    'ابعت رسالة أو فويس أو صورة وأنا أرد عليك.',
+    'Send a message, a voice note or a photo and I will answer.',
   ].join('\n');
 }

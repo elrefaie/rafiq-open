@@ -1,5 +1,6 @@
-// استخراج نص من PDF من غير مكتبات: بنفك ضغط الـstreams ونقرا أوامر النص جواها.
-// ده مش بديل عن قارئ PDF كامل، بس بيفك ملفات كبيرة بدل ما نرفضها.
+// Extracting text from a PDF with no libraries: the streams are decompressed and the text commands
+// inside are read. This is not a replacement for a full PDF reader, but it opens large files instead
+// of refusing them.
 import zlib from 'node:zlib';
 
 const MAX_STREAMS = 800;
@@ -42,7 +43,7 @@ function fixString(s) {
   return s;
 }
 
-// بنلف على محتوى الصفحة ونجمع النصوص اللي بتتعرض، وكل سطر جديد يتحول لسطر.
+// The page content is walked and the displayed strings are collected, and every new line becomes a line.
 function textFromContent(stream) {
   const out = [];
   let i = 0;
@@ -114,6 +115,6 @@ export function pdfToText(buffer, { maxChars = MAX_CHARS } = {}) {
   let text = chunks.join('\n').replace(/\u0000/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const letters = (text.match(/[\p{L}\p{N}]/gu) || []).length;
   if (letters < 40 || letters / Math.max(1, text.length) < 0.3) return { ok: false, text: '', streams };
-  if (text.length > maxChars) text = `${text.slice(0, maxChars)}\n\n[النص أطول من كده — ده أول ${maxChars} حرف]`;
+  if (text.length > maxChars) text = `${text.slice(0, maxChars)}\n\n[The text is longer than this - these are the first ${maxChars} characters]`;
   return { ok: true, text, streams };
 }

@@ -1,6 +1,6 @@
-// مصادر أفكار خارجية لحلقة التطوير: قنوات يوتيوب (RSS) وأخبار تقنية (RSS).
-// القواعد: كل مادة معاها لينك مصدر وتاريخ، ومفيش فكرة بتتخزن من غير مصدر.
-// المصادر المفعّلة بتتقري كل دورة، والباقي متسجل ومش بيتلمس لحد ما يتفعّل.
+// External idea sources for the development loop: YouTube channels (RSS) and tech news (RSS).
+// Rules: every item carries a source link and a date, and no idea is stored without a source.
+// Enabled sources are read every cycle; the rest stay recorded and untouched until they are enabled.
 import { logger } from './logger.js';
 
 export const SOURCES = [
@@ -32,7 +32,7 @@ export const SOURCES = [
     url: 'https://techcrunch.com/feed/',
     enabled: true,
   },
-  // متسجلين ومتفعّلوش لسه — بيتفعّلوا بعد قياس أول ٣ أيام.
+  // Recorded but not enabled yet - they get enabled after measuring the first 3 days.
   {
     key: 'yt-oracleapex',
     kind: 'youtube',
@@ -70,30 +70,30 @@ export const SOURCES = [
   },
 ];
 
-// فلتر رخيص قبل أي نداء موديل: كلام من عالم المالك وشغل رفيق.
-// الفلتر مش حصري على مجاله: أي حاجة ليها تطبيق عملي أو بتجيب/توفر فلوس
-// أو أداة جديدة تستاهل تتشاف. الموديل بعد كده هو اللي يقول تخصه ليه بالتحديد.
+// A cheap filter before any model call: words from the owner world and Rafiq work.
+// The filter is not exclusive to its field: anything with a practical application, or that earns or saves money,
+// or a new tool is worth a look. The model then says specifically why it is relevant.
 export const KEYWORDS = [
-  // شغله المباشر
+  // direct work
   'apex',
   'oracle',
   'pl/sql',
   'plsql',
   'erp',
   'zatca',
-  'فاتورة إلكترونية',
+  'invoice',
   'next.js',
   'nextjs',
   'react',
   'node',
-  // أتمتة ووكلاء وأدوات AI
+  // automation, agents and AI tools
   'agent',
   'agents',
   'automation',
   'automate',
-  'أتمتة',
-  'وكيل',
-  'وكلاء',
+  'automation',
+  'agent',
+  'agents',
   'workflow',
   'n8n',
   'zapier',
@@ -107,15 +107,15 @@ export const KEYWORDS = [
   'mcp',
   'prompt',
   'bot',
-  'بوت',
+  'bot',
   'telegram',
-  'تيليجرام',
+  'telegram',
   'whatsapp',
-  'واتساب',
-  // مشاريع ودخل
+  'whatsapp',
+  // projects and income
   'freelance',
-  'فريلانس',
-  'مستقل',
+  'freelance',
+  'freelancer',
   'client',
   'pricing',
   'revenue',
@@ -123,37 +123,37 @@ export const KEYWORDS = [
   'saas',
   'startup',
   'side project',
-  'دخل',
-  'ربح',
-  'تسعير',
-  'عميل',
-  'مشروع',
-  'اشتراك',
-  // عملي على ويندوز/الموبايل
+  'income',
+  'profit',
+  'pricing',
+  'client',
+  'project',
+  'subscription',
+  // practical on Windows and mobile
   'windows',
   'android',
   'ios',
   'app',
   'extension',
   'plugin',
-  'تطبيق',
-  'إضافة',
-  'ويندوز',
-  'موبايل',
-  // إنتاجية ومحتوى
+  'app',
+  'extension',
+  'windows',
+  'mobile',
+  // productivity and content
   'productivity',
   'notion',
   'excel',
   'sheets',
   'calendar',
-  'إنتاجية',
-  'تنظيم',
+  'productivity',
+  'organizing',
   'creator',
   'content',
   'newsletter',
   'youtube',
-  'محتوى',
-  'كريتور',
+  'content',
+  'creator',
 ];
 
 const UA = 'RafiqBot/1.0 (+https://example.com)';
@@ -177,7 +177,7 @@ function pick(block, tag) {
   return match ? decode(match[1]) : '';
 }
 
-// RSS فيه <item> وAtom فيه <entry>، والاتنين ليهم نفس الحقول المهمة.
+// RSS has <item> and Atom has <entry>, and both carry the same fields we need.
 export function parseFeed(xml) {
   const blocks = String(xml || '').match(/<(item|entry)[\s\S]*?<\/(item|entry)>/gi) || [];
   const items = [];
@@ -217,7 +217,7 @@ export async function fetchSource(source, { fetchImpl = fetch, timeoutMs = 20_00
   return parseFeed(await res.text());
 }
 
-// بيقرا المصادر المفعّلة بس، بيرتّب الأحدث الأول، وبيرجّع اللي عدّى فلتر الكلمات.
+// Reads only the enabled sources, sorts newest first, and returns what passed the keyword filter.
 export async function collectSources({
   now = new Date(),
   sources = SOURCES,

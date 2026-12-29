@@ -1,6 +1,6 @@
-// صفحات الويب: هيكل واحد لكل الشاشات (شريط علوي + محتوى + تذييل)، والنصوص
-// كلها من قاموس الترجمة (عربي/إنجليزي) — مفيش نص ثابت في الكود. ردود المساعد
-// في المحادثة تفضل زي ما هي لأنها كلام رفيق نفسه. كل نص من الداتابيز بيتعمله escape.
+// Web pages: one shell for every screen (top bar, content, footer), and all text
+// comes from the translation dictionary - nothing is hard-coded. Assistant replies
+// in chat stay as they are because they are Rafiq own words. Every DB string is escaped.
 import { config } from '../config.js';
 import { dirFor, normalizeLang, t } from './i18n.js';
 
@@ -13,7 +13,7 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
-// أيقونات الشريط السفلي: مسارات بسيطة بخط واحد، بترث لون العنصر (currentColor).
+// Bottom bar icons: simple single-line paths that inherit the item color (currentColor).
 const ICONS = {
   '/web': '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   '/web/chat': '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
@@ -37,9 +37,9 @@ export function navItems(lang) {
     ['/web/reminders', t(lang, 'nav_reminders')],
     ['/web/expenses', t(lang, 'nav_expenses')],
     ['/web/status', t(lang, 'nav_status')],
-    ['/web/meetings', lang === 'en' ? 'Meetings' : 'الاجتماعات'],
-    ['/web/monjaz', lang === 'en' ? 'Monjaz' : 'منجز'],
-    ['/web/board', lang === 'en' ? 'Where things stand' : 'كل حاجة وصلت لفين'],
+    ['/web/meetings', 'Meetings'],
+    ['/web/monjaz', 'Monjaz'],
+    ['/web/board', 'Where things stand'],
   ];
 }
 
@@ -53,13 +53,13 @@ function navLink(href, label, active) {
 
 export function navHtml(user, active = '', lang = 'ar') {
   const items = navItems(lang).map(([href, label]) => navLink(href, label, active));
-  items.push(navLink('/web/automations', lang === 'en' ? 'Automations' : 'الأوتوميشن', active)); if (user?.role === 'owner') items.push(navLink('/web/admin', t(lang, 'nav_admin'), active));
+  items.push(navLink('/web/automations', 'Automations', active)); if (user?.role === 'owner') items.push(navLink('/web/admin', t(lang, 'nav_admin'), active));
   items.push(`<form method="post" action="/logout"><button class="ghost small" type="submit">${escapeHtml(t(lang, 'logout'))}</button></form>`);
   const menuLabel = escapeHtml(t(lang, 'nav_menu')); return `<input type="checkbox" id="navtoggle" class="navtoggle" hidden><label class="navbtn" for="navtoggle" aria-label="${menuLabel}" title="${menuLabel}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></label><label class="scrim" for="navtoggle" aria-hidden="true"></label><nav class="drawer" aria-label="${menuLabel}"><div class="drawer-title">${menuLabel}</div>${drawerGroups(user, active, lang)}${items.slice(-1).join('')}</nav>`;
 }
 
-// زراير التفضيل: الوضع (فاتح/غامق) واللغة. لينكات عادية، والاختيار بيتحفظ في كوكي.
-// أيقونة الوضع بتوضح الوضع الحالي: شمس للفاتح وقمر للغامق، وثابتة الاتجاه في العربي.
+// Preference buttons: mode (light/dark) and language. Plain links, and the choice is saved in a cookie.
+// The mode icon shows the current mode: sun for light, moon for dark, with a fixed direction.
 const SUN_ICON = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>';
 const MOON_ICON = '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
 
@@ -68,13 +68,13 @@ export function prefsHtml(theme, lang, back = '') {
   const themeLabel = t(lang, theme === 'dark' ? 'theme_to_light' : 'theme_to_dark');
   const nextLang = normalizeLang(lang) === 'en' ? 'ar' : 'en';
   const langLabel = t(lang, nextLang === 'en' ? 'lang_to_en' : 'lang_to_ar');
-  // الأيقونة بتوضح الوضع الحالي: شمس في الفاتح وقمر في الغامق.
+  // The icon shows the current mode: sun in light, moon in dark.
   const icon = theme === 'dark' ? MOON_ICON : SUN_ICON;
   const code = normalizeLang(lang);
-  // بنرجّعه لنفس الصفحة اللي هو واقف فيها بعد تغيير اللغة أو الوضع، مش للرئيسية.
+  // Send the user back to the page they were on after changing language or mode, not to home.
   const backParam = back ? `&back=${encodeURIComponent(back)}` : '';
   return `<div class="prefs" dir="ltr">
-      <a class="pref-toggle pref-lang" href="/pref?lang=${nextLang}${backParam}" title="${escapeHtml(langLabel)}" aria-label="${escapeHtml(langLabel)}"><span class="${code === 'en' ? 'on' : ''}" aria-hidden="true">EN</span><span class="sep" aria-hidden="true">/</span><span class="${code === 'ar' ? 'on' : ''}" aria-hidden="true">AR</span></a>
+      <a class="pref-toggle pref-lang" href="/pref?lang=${nextLang}${backParam}" title="${escapeHtml(langLabel)}" aria-label="${escapeHtml(langLabel)}"><span class="${'on'}" aria-hidden="true">EN</span><span class="sep" aria-hidden="true">/</span><span class="${code === 'ar' ? 'on' : ''}" aria-hidden="true">AR</span></a>
       <a class="pref-toggle" href="/pref?theme=${nextTheme}${backParam}" title="${escapeHtml(themeLabel)}" aria-label="${escapeHtml(themeLabel)}"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icon}</svg></a>
     </div>`;
 }
@@ -182,8 +182,8 @@ export function setupPage({ token, error = '', theme = 'light', lang = 'ar' } = 
   return layout({ title: t(code, 'setup_title'), body, auth: true, theme, lang: code });
 }
 
-// صفحة التسجيل العام /join: الفورم بيسأل اسم ويوزر وباسورد، وفيه حقل مخفي
-// (trap) للبوتات وحقل وقت عشان نرفض أي إرسال أسرع من ثانية.
+// Public signup page /join: the form asks for a name, a username and a password, with a hidden
+// trap field for bots and a time field so any submit faster than a second is rejected.
 export function joinPage({ error = '', values = {}, started = 0, theme = 'light', lang = 'ar' } = {}) {
   const code = normalizeLang(lang);
   const body = `<section class="card auth">
@@ -234,15 +234,14 @@ export function joinDonePage({ theme = 'light', lang = 'ar' } = {}) {
   return layout({ title: t(code, 'join_done_title'), body, auth: true, theme, lang: code });
 }
 
-// مجموعات المنيو الجانبية: كل مجموعة عنوان صغير وعناصرها بأيقونات.
+// Side menu groups: each group has a small title and its items carry icons.
 function drawerGroups(user, active, lang) {
     const en = normalizeLang(lang) === 'en';
     const groups = [
-      { title: en ? 'Talk' : 'المحادثة', items: [['/web', t(lang, 'nav_home')], ['/web/chat', t(lang, 'nav_chat')]] },
-      { title: en ? 'Your day' : 'يومك', items: [['/web/monjaz', en ? 'Monjaz' : 'منجز'], ['/web/board', en ? 'Where things stand' : 'كل حاجة وصلت لفين'], ['/web/notes', t(lang, 'nav_notes')], ['/web/reminders', t(lang, 'nav_reminders')], ['/web/expenses', t(lang, 'nav_expenses')], ['/web/income', en ? 'Income streams' : 'منافذ الدخل'], ['/web/meetings', en ? 'Meetings' : 'الاجتماعات']] },
-      { title: en ? 'Rafiq' : 'رفيق', items: [['/web/status', t(lang, 'nav_status')], ['/web/automations', en ? 'Automations' : 'الأوتوميشن']] },
+      { title: 'Talk', items: [['/web', t(lang, 'nav_home')], ['/web/chat', t(lang, 'nav_chat')]] },
+      { title: 'Your day', items: [['/web/monjaz', 'Monjaz'], ['/web/board', 'Where things stand'], ['/web/notes', t(lang, 'nav_notes')], ['/web/reminders', t(lang, 'nav_reminders')], ['/web/expenses', t(lang, 'nav_expenses')], ['/web/income', 'Income streams'], ['/web/meetings', 'Meetings']] },
+      { title: 'Rafiq', items: [['/web/status', t(lang, 'nav_status')], ['/web/automations', 'Automations']] },
         ];
-    if (user && user.role === 'owner') groups.push({ title: en ? 'Manage' : 'الإدارة', items: [['/web/admin', t(lang, 'nav_admin')]] });
+    if (user && user.role === 'owner') groups.push({ title: 'Manage', items: [['/web/admin', t(lang, 'nav_admin')]] });
     return groups.map((g) => `<div class="drawer-group"><p class="drawer-group-title">${escapeHtml(g.title)}</p>${g.items.map(([href, label]) => navLink(href, label, active)).join('')}</div>`).join('');
 }
-

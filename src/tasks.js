@@ -1,5 +1,5 @@
-// التزامات المالك: النقاط القابلة للتنفيذ اللي مسؤولها هو، من الاجتماعات.
-// ده غير التذكيرات: التذكير بيبعت في ميعاد، الالتزام بيفضل في القايمة لحد ما يتقفل.
+// The owner's commitments: the actionable points assigned to them, from meetings.
+// These are not reminders: a reminder fires at a time, a commitment stays on the list until it is closed.
 import { query } from './db.js';
 import { isOwnerName } from './identity.js';
 
@@ -46,13 +46,13 @@ export async function completeTask(userId, taskId) {
   return Boolean(rowCount);
 }
 
-// بلوك بيتحط في برومبت رفيق، عشان سؤال «إيه اللي عليّا؟» يتجاوب من البيانات
-// الحقيقية من غير ما يعتمد على اختيار الأداة.
+// A block injected into Rafiq's prompt, so "what is on me?" is answered from real data without
+// depending on the model choosing the tool.
 export async function tasksBlock(userId) {
   const rows = await listOpenTasks(userId, 12);
-  if (!rows.length) return '\n- مفيش التزامات مفتوحة على صاحبك من الاجتماعات دلوقتي. لو سأل «إيه اللي عليّا؟» قول كده.';
-  const lines = rows.map((r) => `- ${r.text}${r.due_text ? ` (الموعد اللي اتقال: ${r.due_text})` : ''}${r.meeting_title ? ` — من اجتماع «${r.meeting_title}»` : ''} [task ${r.id}]`);
-  return `\n- التزامات صاحبك المفتوحة من الاجتماعات (دي بيانات حقيقية من تسجيلاته، استخدمها لما يسأل «إيه اللي عليّا؟» أو «مهامي»):\n${lines.join('\n')}`;
+  if (!rows.length) return '\n- There are no open commitments from meetings for your owner right now. If they ask "what is on me?", say that.';
+  const lines = rows.map((r) => `- ${r.text}${r.due_text ? ` (date mentioned: ${r.due_text})` : ''}${r.meeting_title ? ` - from the meeting "${r.meeting_title}"` : ''} [task ${r.id}]`);
+  return `\n- Your owner's open commitments from meetings (real data from their recordings; use it when they ask "what is on me?" or "my tasks"):\n${lines.join('\n')}`;
 }
 
 export { isOwnerName };

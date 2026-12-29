@@ -1,4 +1,4 @@
-// كل راوتس الخدمة في مكان واحد. إضافة واجهة الويب أو الـ API بعدين = ملف راوت جديد هنا.
+// All the service's routes in one place. Adding the web app or the API later means a new route file here.
 import { adminRoutes } from './admin.js';
 import { healthRoutes } from './health.js';
 import { meetingRoutes } from './meetings.js';
