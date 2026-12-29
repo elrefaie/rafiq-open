@@ -78,7 +78,7 @@ const SESSION_TALK = /(mid|end of|start of)\s+(session|trading)/i;
 const ROUND_THE_CLOCK = /around the clock/i;
 
 export function isCurrencyRoundup(item) {
-  const title = String(item.title || '');
+  const title = String(item.title || '').toLowerCase();
   if (DECISION_WORDS.some((word) => title.includes(word))) return false;
   // Gold has its own daily reading for the owner, so it is not removed here.
   if (GOLD_WORDS.some((word) => title.toLowerCase().includes(word.toLowerCase()))) return false;
@@ -89,7 +89,7 @@ export function isCurrencyRoundup(item) {
 }
 
 export function isDailyPrice(item) {
-  const title = String(item.title || '');
+  const title = String(item.title || '').toLowerCase();
   if (DECISION_WORDS.some((word) => title.includes(word))) return false;
   return DAILY_PRICE.test(title) || isCurrencyRoundup(item);
 }
@@ -290,4 +290,3 @@ export async function checkNews({ feeds = config.news.feeds, keywords = config.n
   ).catch((err) => logger.error('news scan stats failed', err, { source: 'news' }));
   return { ...stats, fresh };
 }
-
